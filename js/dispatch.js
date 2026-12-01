@@ -7,7 +7,7 @@
 // Storage: one row per day in `crew_dispatch_days`, read on demand by date
 // (a few KB) instead of joining the full-table live sync. Until that table
 // exists the tab runs in "thử nghiệm" mode and keeps data in this browser only.
-import { DB } from './db.js?v=20261105-workshop1';
+import { DB } from './db.js?v=20261201-savefix1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
 import { PushNotifications } from './notifications.js';
 
@@ -124,38 +124,26 @@ function placeInRow(day, workerId, fields) {
 // Task writes (shared with the Tiến Độ tab data: subtasks + project history)
 // ---------------------------------------------------------------------------
 const TaskOps = {
-  createTask(projectId, room, item, name, workerId, user) {
+  // Both writes wait for the server; on failure the local change is undone and the error thrown.
+  async createTask(projectId, room, item, name, workerId, user) {
     const db = DB.load();
-    const project = db.projects.find(p => p.id === projectId);
-    if (!project) throw new Error('Không tìm thấy công trình.');
+    if (!db.projects.some(p => p.id === projectId)) throw new Error('Không tìm thấy công trình.');
     const title = `[${room} - ${item || 'Cả phòng'}]: ${name}`;
     const task = { id: 'sub_' + Math.random().toString(36).substr(2, 9), title, assignedTo: workerId, status: 'pending', type: 'normal' };
-    project.subtasks = project.subtasks || [];
-    project.subtasks.push(task);
     const worker = db.users.find(u => u.id === workerId);
     const hist = { timestamp: new Date().toISOString(), action: `Điều phối: tạo nhiệm vụ "${title}" (Giao cho: ${worker ? worker.name : 'Thợ'})`, user: user.name };
-    project.history = project.history || [];
-    project.history.push(hist);
-    DB.save(db);
-    DB.sbInsertSubtask(task, projectId).catch(e => { console.error(e); Toast.error('Chưa lưu được nhiệm vụ lên máy chủ: ' + e.message); });
-    DB.sbInsertHistory(hist, projectId);
+    await DB.addSubtask(projectId, task, hist);
     PushNotifications.emitEvent('task_assigned', { task_id: task.id, project_id: projectId, actor_id: user.id });
     return task;
   },
 
-  assignTask(projectId, taskId, workerId, user, verb = 'Phân công') {
+  async assignTask(projectId, taskId, workerId, user, verb = 'Phân công') {
     const db = DB.load();
-    const project = db.projects.find(p => p.id === projectId);
-    const task = project?.subtasks?.find(t => t.id === taskId);
+    const task = db.projects.find(p => p.id === projectId)?.subtasks?.find(t => t.id === taskId);
     if (!task) throw new Error('Không tìm thấy nhiệm vụ.');
     const worker = db.users.find(u => u.id === workerId);
-    task.assignedTo = workerId;
     const hist = { timestamp: new Date().toISOString(), action: `${verb} nhiệm vụ "${task.title}" cho: ${worker ? worker.name : 'Chưa rõ'} (từ Điều phối)`, user: user.name };
-    project.history = project.history || [];
-    project.history.push(hist);
-    DB.save(db);
-    DB.sbUpdateSubtask(taskId, { assigned_to: workerId }).catch(e => { console.error(e); Toast.error('Chưa lưu được phân công lên máy chủ: ' + e.message); });
-    DB.sbInsertHistory(hist, projectId);
+    await DB.updateSubtask(projectId, taskId, { assignedTo: workerId }, { assigned_to: workerId }, hist);
     PushNotifications.emitEvent('task_assigned', { task_id: taskId, project_id: projectId, actor_id: user.id });
   }
 };
@@ -961,7 +949,7 @@ export const DispatchView = {
       }
       try {
         if (project.virtual) await DB.ensureWorkshopProject();
-        const task = TaskOps.createTask(project.id, room, 'Cả phòng', text, id, this.user);
+        const task = await TaskOps.createTask(project.id, room, 'Cả phòng', text, id, this.user);
         delete this.taskDrafts[key];
         this.lastRoom[project.id] = room;
         Toast.success(`Đã tạo "${text}" (${room}) và giao cho ${shortName(app.usersById.get(id)?.name)}.`);
@@ -1177,9 +1165,10 @@ export const DispatchView = {
     });
 
     if (!task.assignedTo) {
-      TaskOps.assignTask(project.id, taskId, workerId, this.user, 'Giao');
-      Toast.success(`Đã giao "${parseTaskTitle(task.title).name}" cho ${shortName(worker.name)} (cập nhật cả tab Tiến Độ).`);
-      apply(false);
+      TaskOps.assignTask(project.id, taskId, workerId, this.user, 'Giao').then(() => {
+        Toast.success(`Đã giao "${parseTaskTitle(task.title).name}" cho ${shortName(worker.name)} (cập nhật cả tab Tiến Độ).`);
+        apply(false);
+      }).catch(err => { Toast.error(err.message); this.draw(); });
       return;
     }
     if (task.assignedTo === workerId) { apply(false); return; }
@@ -1200,9 +1189,10 @@ export const DispatchView = {
       modal.close();
       if (choice === 'joint') apply(true);
       if (choice === 'move') {
-        TaskOps.assignTask(project.id, taskId, workerId, this.user, 'Chuyển');
-        Toast.success(`Đã chuyển nhiệm vụ cho ${shortName(worker.name)}.`);
-        apply(false);
+        TaskOps.assignTask(project.id, taskId, workerId, this.user, 'Chuyển').then(() => {
+          Toast.success(`Đã chuyển nhiệm vụ cho ${shortName(worker.name)}.`);
+          apply(false);
+        }).catch(err => { Toast.error(err.message); this.draw(); });
       }
     }));
   },

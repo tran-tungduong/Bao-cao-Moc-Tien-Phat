@@ -1,7 +1,7 @@
-import { DB } from './db.js?v=20261105-workshop1';
+import { DB } from './db.js?v=20261201-savefix1';
 import { Toast, Modal, MockImages } from './components.js?v=20260915-egress-phase2';
 import { PushNotifications } from './notifications.js';
-import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261105-workshop1';
+import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261201-savefix1';
 
 window.showPhotoLightbox = (url) => {
   const lightbox = document.createElement('div');
@@ -1993,7 +1993,14 @@ export const UI = {
       btn.addEventListener('click', async () => {
         const prjId = btn.getAttribute('data-project');
         const stId = btn.getAttribute('data-task');
-        await DB.completeSubtask(prjId, stId, user.id);
+        btn.disabled = true;
+        try {
+          await DB.completeSubtask(prjId, stId, user.id);
+        } catch (err) {
+          Toast.error(DB.saveError(err, 'Chưa lưu được trạng thái hoàn thành').message);
+          btn.disabled = false;
+          return;
+        }
         Toast.success('Đã đánh dấu hoàn thành nhiệm vụ!');
         if (onUpdate) onUpdate(); else this.renderWorkerView(user);
       });
@@ -2020,14 +2027,20 @@ export const UI = {
     });
 
     listContainer.querySelectorAll('.btn-card-delete-subtask').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const prjId = btn.getAttribute('data-project');
         const stId = btn.getAttribute('data-task');
-        if (confirm('Bạn có chắc chắn muốn xóa nhiệm vụ này?')) {
-          DB.deleteSubtask(prjId, stId, user.id);
-          Toast.success('Đã xóa nhiệm vụ.');
-          if (onUpdate) onUpdate(); else this.renderWorkerView(user);
+        if (!confirm('Bạn có chắc chắn muốn xóa nhiệm vụ này?')) return;
+        btn.disabled = true;
+        try {
+          await DB.deleteSubtask(prjId, stId, user.id);
+        } catch (err) {
+          Toast.error(err.message);
+          btn.disabled = false;
+          return;
         }
+        Toast.success('Đã xóa nhiệm vụ.');
+        if (onUpdate) onUpdate(); else this.renderWorkerView(user);
       });
     });
 
@@ -2384,7 +2397,7 @@ export const UI = {
       <!-- Large Scope Form (Hidden initially) -->
       <form id="scope-large-form" style="display:none; flex-direction:column; gap:16px;">
         <p style="font-size:0.8rem; color:var(--text-secondary); line-height:1.4;">
-          <strong>Quy tắc Phát sinh Lớn:</strong> Tạo hẳn một thẻ công trình riêng biệt mang tên <code>[PHÁT SINH] - [Tên dự án] - [Hạng mục]</code>. Chạy lại từ Bước 1.
+          <strong>Quy tắc Phát sinh Lớn:</strong> Tạo hẳn một thẻ công trình riêng biệt mang tên <code>[PHÁT SINH] - [Tên dự án] - [Hạng mục]</code>.
         </p>
 
         <div>
@@ -4032,7 +4045,12 @@ export const UI = {
         const pid = btn.getAttribute('data-project');
         const tid = btn.getAttribute('data-task');
         if (confirm('Xác nhận đã sửa xong lỗi này?')) {
-          await DB.completeSubtask(pid, tid, user.id);
+          try {
+            await DB.completeSubtask(pid, tid, user.id);
+          } catch (err) {
+            Toast.error(DB.saveError(err, 'Chưa lưu được trạng thái sửa lỗi').message);
+            return;
+          }
           Toast.success('Đã xác nhận sửa xong lỗi.');
           this.renderProgressBoard(user);
         }
@@ -5311,7 +5329,14 @@ export const UI = {
     drawer.element.querySelectorAll('.btn-drawer-complete-task').forEach(btn => {
       btn.addEventListener('click', async () => {
         const taskId = btn.getAttribute('data-task');
-        await DB.completeSubtask(projectId, taskId, user.id);
+        btn.disabled = true;
+        try {
+          await DB.completeSubtask(projectId, taskId, user.id);
+        } catch (err) {
+          Toast.error(DB.saveError(err, 'Chưa lưu được trạng thái hoàn thành').message);
+          btn.disabled = false;
+          return;
+        }
         Toast.success('Đã hoàn thành nhiệm vụ.');
         refreshAndReopenProject();
       });
@@ -5330,14 +5355,20 @@ export const UI = {
 
     // Delete subtask
     drawer.element.querySelectorAll('.btn-delete-subtask').forEach(btn => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const taskId = btn.getAttribute('data-task');
-        if (confirm('Bạn có chắc chắn muốn xóa nhiệm vụ này?')) {
-          DB.deleteSubtask(projectId, taskId, user.id);
-          Toast.success('Đã xóa nhiệm vụ.');
-          refreshAndReopenProject();
+        if (!confirm('Bạn có chắc chắn muốn xóa nhiệm vụ này?')) return;
+        btn.disabled = true;
+        try {
+          await DB.deleteSubtask(projectId, taskId, user.id);
+        } catch (err) {
+          Toast.error(err.message);
+          btn.disabled = false;
+          return;
         }
+        Toast.success('Đã xóa nhiệm vụ.');
+        refreshAndReopenProject();
       });
     });
 
@@ -5971,6 +6002,7 @@ export const UI = {
                                   <div>
                                     <label class="form-label" style="font-size:0.7rem; margin-bottom:2px; color:var(--text-primary); font-weight:700;">Chọn thợ phụ trách</label>
                                     <select class="form-select inline-worker-select" style="height:32px; font-size:0.75rem; padding:2px 6px;">
+                                      <option value="">-- Chọn thợ --</option>
                                       ${workers.map(w => `<option value="${w.id}">${w.name}</option>`).join('')}
                                     </select>
                                   </div>
@@ -6041,86 +6073,74 @@ export const UI = {
 
         // 3. Submit new task
         groupsContainer.querySelectorAll('.btn-submit-inline-task').forEach(btn => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const card = btn.closest('.scope-task-card');
             const workerId = card.querySelector('.inline-worker-select').value;
             const notes = card.querySelector('.inline-notes-input').value.trim();
             const room = btn.getAttribute('data-room');
             const item = btn.getAttribute('data-item');
 
+            if (!workerId) {
+              Toast.error('Vui lòng chọn thợ phụ trách.');
+              return;
+            }
             if (!notes) {
               Toast.error('Vui lòng nhập nội dung công việc.');
               return;
             }
 
             const title = `[${room} - ${item}]: ${notes}`;
-            const subtaskId = 'sub_' + Math.random().toString(36).substr(2, 9);
+            const newTask = {
+              id: 'sub_' + Math.random().toString(36).substr(2, 9),
+              title: title,
+              assignedTo: workerId,
+              status: 'pending',
+              type: 'normal'
+            };
+            const workerName = (DB.load().users.find(u => u.id === workerId) || { name: 'Thợ' }).name;
+            const hist = {
+              timestamp: new Date().toISOString(),
+              action: `${roleTitle} giao việc: "${title}" (Giao cho: ${workerName})`,
+              user: user.name
+            };
 
-            const loadedDb = DB.load();
-            const loadedProj = loadedDb.projects.find(p => p.id === projectId);
-            if (loadedProj) {
-              const newTask = {
-                id: subtaskId,
-                title: title,
-                assignedTo: workerId,
-                status: 'pending',
-                type: 'normal'
-              };
-              loadedProj.subtasks.push(newTask);
-
-              const hist = {
-                timestamp: new Date().toISOString(),
-                action: `${roleTitle} giao việc: "${title}" (Giao cho: ${(loadedDb.users.find(u => u.id === workerId) || { name: 'Thợ' }).name})`,
-                user: user.name
-              };
-              loadedProj.history.push(hist);
-
-              DB.save(loadedDb);
-              DB.sbInsertSubtask(newTask, projectId);
-              DB.sbInsertHistory(hist, projectId);
-              PushNotifications.emitEvent('task_assigned', {
-                task_id: newTask.id,
-                project_id: projectId,
-                actor_id: user.id
-              });
-
-              Toast.success('Giao việc thành công!');
-              renderScopeGroups();
-              if (onTaskAdded) onTaskAdded();
+            btn.disabled = true;
+            btn.textContent = 'Đang lưu...';
+            try {
+              await DB.addSubtask(projectId, newTask, hist);
+            } catch (err) {
+              Toast.error(err.message);
+              btn.disabled = false;
+              btn.textContent = 'Giao việc';
+              return;
             }
+            PushNotifications.emitEvent('task_assigned', {
+              task_id: newTask.id,
+              project_id: projectId,
+              actor_id: user.id
+            });
+            Toast.success('Giao việc thành công!');
+            renderScopeGroups();
+            if (onTaskAdded) onTaskAdded();
           });
         });
 
         // 4. Delete task
         groupsContainer.querySelectorAll('.btn-delete-scope-task').forEach(btn => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const taskId = btn.getAttribute('data-taskid');
-            if (confirm('Bạn có chắc chắn muốn xóa nhiệm vụ này?')) {
-              const loadedDb = DB.load();
-              const loadedProj = loadedDb.projects.find(p => p.id === projectId);
-              if (loadedProj) {
-                const idx = loadedProj.subtasks.findIndex(st => st.id === taskId);
-                if (idx > -1) {
-                  const task = loadedProj.subtasks[idx];
-                  loadedProj.subtasks.splice(idx, 1);
-
-                  const hist = {
-                    timestamp: new Date().toISOString(),
-                    action: `Xóa nhiệm vụ: "${task.title}"`,
-                    user: user.name
-                  };
-                  loadedProj.history.push(hist);
-
-                  DB.save(loadedDb);
-                  DB.sbDeleteSubtask(taskId);
-                  DB.sbInsertHistory(hist, projectId);
-
-                  Toast.success('Đã xóa nhiệm vụ!');
-                  renderScopeGroups();
-                  if (onTaskAdded) onTaskAdded();
-                }
-              }
+            if (!confirm('Bạn có chắc chắn muốn xóa nhiệm vụ này?')) return;
+            btn.disabled = true;
+            try {
+              await DB.deleteSubtask(projectId, taskId, user.id);
+            } catch (err) {
+              Toast.error(err.message);
+              btn.disabled = false;
+              return;
             }
+            Toast.success('Đã xóa nhiệm vụ!');
+            renderScopeGroups();
+            if (onTaskAdded) onTaskAdded();
           });
         });
       };
@@ -6158,6 +6178,7 @@ export const UI = {
         <div>
           <label class="form-label">Chọn nhân sự phụ trách xử lý</label>
           <select id="assign-existing-worker" class="form-select" required>
+            <option value="">-- Chọn thợ --</option>
             ${workers.map(w => `<option value="${w.id}">${w.name}</option>`).join('')}
           </select>
         </div>
@@ -6170,36 +6191,35 @@ export const UI = {
 
     const modal = Modal.create('Phân Công Nhiệm Vụ', html);
 
-    document.getElementById('assign-existing-task-form').addEventListener('submit', (e) => {
+    const assignForm = document.getElementById('assign-existing-task-form');
+    assignForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const workerId = document.getElementById('assign-existing-worker').value;
+      if (!workerId) { Toast.error('Vui lòng chọn thợ phụ trách.'); return; }
       const worker = db.users.find(u => u.id === workerId);
-
-      const loadedDb = DB.load();
-      const loadedProj = loadedDb.projects.find(p => p.id === projectId);
-      const loadedTask = loadedProj ? loadedProj.subtasks.find(st => st.id === taskId) : null;
-
-      if (loadedTask && loadedProj) {
-        loadedTask.assignedTo = workerId;
-        const hist = {
-          timestamp: new Date().toISOString(),
-          action: `Phân công nhiệm vụ "${loadedTask.title}" cho: ${worker ? worker.name : 'Chưa rõ'}`,
-          user: DB.getCurrentUser().name
-        };
-        loadedProj.history.push(hist);
-
-        DB.save(loadedDb);
-        DB.sbUpdateSubtask(loadedTask.id, { assigned_to: workerId });
-        DB.sbInsertHistory(hist, loadedProj.id);
-        PushNotifications.emitEvent('task_assigned', {
-          task_id: loadedTask.id,
-          project_id: loadedProj.id,
-          actor_id: DB.getCurrentUser().id
-        });
-        Toast.success('Đã giao nhiệm vụ thành công!');
-        modal.close();
-        onAssigned();
+      const currentUser = DB.getCurrentUser();
+      const hist = {
+        timestamp: new Date().toISOString(),
+        action: `Phân công nhiệm vụ "${task.title}" cho: ${worker ? worker.name : 'Chưa rõ'}`,
+        user: currentUser.name
+      };
+      const submitBtn = assignForm.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      try {
+        await DB.updateSubtask(projectId, taskId, { assignedTo: workerId }, { assigned_to: workerId }, hist);
+      } catch (err) {
+        Toast.error(err.message);
+        submitBtn.disabled = false;
+        return;
       }
+      PushNotifications.emitEvent('task_assigned', {
+        task_id: taskId,
+        project_id: projectId,
+        actor_id: currentUser.id
+      });
+      Toast.success('Đã giao nhiệm vụ thành công!');
+      modal.close();
+      onAssigned();
     });
   },
 
@@ -6212,11 +6232,41 @@ export const UI = {
 
     if (!task) return;
 
+    // The room is stored as a "[Phòng - Hạng mục]: " prefix of the title. Edit it with a
+    // picker and the task text separately, so a typo can never detach a task from its room.
+    const escape = value => this.escapeWorkerText(value);
+    const prefixMatch = String(task.title || '').match(/^\s*\[([^\]]+)\]:\s*(.*)$/s);
+    const currentPrefix = prefixMatch ? prefixMatch[1].trim() : '';
+    const currentText = prefixMatch ? prefixMatch[2] : String(task.title || '');
+    const prefixLabel = prefix => {
+      const [room, ...rest] = prefix.split(' - ');
+      const item = rest.join(' - ');
+      return !item || this.isWholeRoomItem(item) ? room : `${room} · ${item}`;
+    };
+    const prefixOptions = [];
+    const addPrefix = prefix => { if (prefix && !prefixOptions.includes(prefix)) prefixOptions.push(prefix); };
+    addPrefix(currentPrefix);
+    (project.scope || []).forEach(sc => {
+      const room = String(sc.room || '').trim();
+      if (!room) return;
+      addPrefix(`${room} - Cả phòng`);
+      const item = String(sc.item || '').trim();
+      if (item && item !== 'Cả phòng') addPrefix(`${room} - ${item}`);
+    });
+
     const html = `
       <form id="edit-subtask-form" style="display:flex; flex-direction:column; gap:16px;">
         <div>
-          <label class="form-label">Tên nhiệm vụ</label>
-          <input type="text" id="edit-subtask-title" class="form-input" value="${task.title}" required style="padding-left:14px;">
+          <label class="form-label">Phòng / Hạng mục</label>
+          <select id="edit-subtask-room" class="form-select">
+            ${prefixOptions.map(p => `<option value="${escape(p)}" ${p === currentPrefix ? 'selected' : ''}>${escape(prefixLabel(p))}</option>`).join('')}
+            <option value="" ${currentPrefix ? '' : 'selected'}>Không gắn phòng</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="form-label">Nội dung công việc</label>
+          <input type="text" id="edit-subtask-title" class="form-input" value="${escape(currentText)}" required style="padding-left:14px;">
         </div>
 
         <div>
@@ -6233,48 +6283,50 @@ export const UI = {
 
     const modal = Modal.create('Chỉnh Sửa Nhiệm Vụ', html);
 
-    document.getElementById('edit-subtask-form').addEventListener('submit', (e) => {
+    const editForm = document.getElementById('edit-subtask-form');
+    editForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const title = document.getElementById('edit-subtask-title').value;
+      const text = document.getElementById('edit-subtask-title').value.trim();
+      const prefix = document.getElementById('edit-subtask-room').value;
       const workerId = document.getElementById('edit-subtask-worker').value;
+      if (!text) { Toast.error('Vui lòng nhập nội dung công việc.'); return; }
+      const title = prefix ? `[${prefix}]: ${text}` : text;
 
       const loadedDb = DB.load();
-      const loadedProj = loadedDb.projects.find(p => p.id === projectId);
-      const loadedTask = loadedProj ? loadedProj.subtasks.find(st => st.id === taskId) : null;
+      const loadedTask = loadedDb.projects.find(p => p.id === projectId)?.subtasks?.find(st => st.id === taskId);
+      if (!loadedTask) { Toast.error('Không tìm thấy nhiệm vụ.'); return; }
+      const oldTitle = loadedTask.title;
+      const oldAssigned = loadedTask.assignedTo;
+      const nameOf = id => id ? ((loadedDb.users.find(u => u.id === id) || {}).name || 'Chưa rõ') : 'Chưa giao';
 
-      if (loadedTask && loadedProj) {
-        const oldTitle = loadedTask.title;
-        const oldAssigned = loadedTask.assignedTo;
+      const hist = {
+        timestamp: new Date().toISOString(),
+        action: `Sửa nhiệm vụ "${oldTitle}" -> "${title}" (Người làm: ${nameOf(oldAssigned)} -> ${nameOf(workerId)})`,
+        user: user.name
+      };
 
-        loadedTask.title = title;
-        loadedTask.assignedTo = workerId;
-
-        const oldWorker = oldAssigned ? loadedDb.users.find(u => u.id === oldAssigned) : null;
-        const newWorker = workerId ? loadedDb.users.find(u => u.id === workerId) : null;
-        const oldWorkerName = oldAssigned ? (oldWorker ? oldWorker.name : 'Chưa rõ') : 'Chưa giao';
-        const newWorkerName = workerId ? (newWorker ? newWorker.name : 'Chưa rõ') : 'Chưa giao';
-
-        const hist = {
-          timestamp: new Date().toISOString(),
-          action: `Sửa nhiệm vụ "${oldTitle}" -> "${title}" (Người làm: ${oldWorkerName} -> ${newWorkerName})`,
-          user: user.name
-        };
-        loadedProj.history.push(hist);
-
-        DB.save(loadedDb);
-        DB.sbUpdateSubtask(loadedTask.id, { title: title, assigned_to: workerId });
-        DB.sbInsertHistory(hist, loadedProj.id);
-        if (workerId && workerId !== oldAssigned) {
-          PushNotifications.emitEvent('task_assigned', {
-            task_id: loadedTask.id,
-            project_id: loadedProj.id,
-            actor_id: user.id
-          });
-        }
-        Toast.success('Cập nhật nhiệm vụ thành công!');
-        modal.close();
-        onComplete();
+      const submitBtn = editForm.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      try {
+        await DB.updateSubtask(projectId, taskId,
+          { title, assignedTo: workerId },
+          { title, assigned_to: workerId },
+          hist);
+      } catch (err) {
+        Toast.error(err.message);
+        submitBtn.disabled = false;
+        return;
       }
+      if (workerId && workerId !== oldAssigned) {
+        PushNotifications.emitEvent('task_assigned', {
+          task_id: taskId,
+          project_id: projectId,
+          actor_id: user.id
+        });
+      }
+      Toast.success('Cập nhật nhiệm vụ thành công!');
+      modal.close();
+      onComplete();
     });
   },
 
@@ -6333,6 +6385,14 @@ export const UI = {
       const btnAdd = document.getElementById('scope-btn-add-room');
       const inputName = document.getElementById('scope-add-name');
       if (btnAdd && inputName) {
+        // Enter adds the room instead of submitting the surrounding project form.
+        inputName.addEventListener('keydown', e => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          btnAdd.click();
+          const again = document.getElementById('scope-add-name');
+          if (again) again.focus();
+        });
         btnAdd.addEventListener('click', () => {
           const name = inputName.value.trim();
           if (!name) {
@@ -6395,9 +6455,12 @@ export const UI = {
     d.setDate(d.getDate() + 10);
     document.getElementById('new-prj-deadline').value = d.toISOString().split('T')[0];
 
-    document.getElementById('create-project-form').addEventListener('submit', async (e) => {
+    const createForm = document.getElementById('create-project-form');
+    createForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const name = document.getElementById('new-prj-name').value;
+      if (createForm.querySelector('button[type="submit"]').disabled) return; // already saving
+      const name = document.getElementById('new-prj-name').value.trim();
+      if (!name) { Toast.error('Vui lòng nhập tên công trình.'); return; }
       const deadline = document.getElementById('new-prj-deadline').value;
 
       const assignees = [];
@@ -6435,17 +6498,27 @@ export const UI = {
 
       loadedDb.projects.push(newPrj);
       DB.save(loadedDb);
+      const submitBtn = createForm.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Đang lưu...';
       try {
         await DB.sbInsertProject(newPrj);
-        await DB.sbInsertHistory(newPrj.history[0], newPrj.id);
-        PushNotifications.emitEvent('project_created', {
-          project_id: newPrj.id,
-          actor_id: user.id
-        });
       } catch (err) {
-        console.error('Supabase write error details:', err);
+        // Not on the server: drop the local copy and keep the form open so nothing typed is lost.
+        const rollbackDb = DB.load();
+        rollbackDb.projects = rollbackDb.projects.filter(p => p.id !== newPrj.id);
+        DB.save(rollbackDb);
+        Toast.error(DB.saveError(err, 'Chưa lưu được công trình lên máy chủ').message);
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Tạo Thẻ Công Trình';
+        return;
       }
-      Toast.success('Đã thêm mới công trình ở Bước 1.');
+      DB.logHistory(newPrj.history[0], newPrj.id);
+      PushNotifications.emitEvent('project_created', {
+        project_id: newPrj.id,
+        actor_id: user.id
+      });
+      Toast.success('Đã tạo công trình mới.');
       modal.close();
       onCreateSuccess();
     });

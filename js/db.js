@@ -1252,7 +1252,7 @@ export const DB = {
   },
 
   // Delete subtask (Xóa nhiệm vụ)
-  deleteSubtask(projectId, subtaskId, userId) {
+  async deleteSubtask(projectId, subtaskId, userId) {
     const db = this.load();
     const project = db.projects.find(p => p.id === projectId);
     const user = db.users.find(u => u.id === userId);
@@ -1276,15 +1276,100 @@ export const DB = {
         };
         project.history.push(hist);
 
+        const originalIsRework = project.isRework;
         this.save(db);
-        
-        this.sbDeleteSubtask(subtaskId);
-        this.sbUpdateProject(projectId, { is_rework: project.isRework });
-        this.sbInsertHistory(hist, projectId);
+
+        try {
+          await this.sbDeleteSubtask(subtaskId);
+        } catch (err) {
+          // Server still has the task: put it back locally so the screen matches.
+          const dbRollback = this.load();
+          const prjRollback = dbRollback.projects.find(p => p.id === projectId);
+          if (prjRollback && !prjRollback.subtasks.some(st => st.id === subtaskId)) {
+            prjRollback.subtasks.splice(Math.min(taskIndex, prjRollback.subtasks.length), 0, task);
+            prjRollback.isRework = originalIsRework;
+            prjRollback.history = (prjRollback.history || []).filter(h => h.timestamp !== hist.timestamp);
+            this.save(dbRollback);
+          }
+          throw this.saveError(err, 'Chưa xoá được nhiệm vụ trên máy chủ');
+        }
+        this.sbUpdateProject(projectId, { is_rework: project.isRework })
+          .catch(error => console.warn('Rework flag sync failed:', error));
+        this.logHistory(hist, projectId);
         return project;
       }
     }
     return null;
+  },
+
+  // Wrap a failed write in a message the user can act on.
+  saveError(err, prefix) {
+    const detail = err && err.message ? err.message : String(err || '');
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    return new Error(`${prefix}${offline ? ' (thiết bị đang mất mạng)' : detail ? `: ${detail}` : ''}. Vui lòng thử lại.`);
+  },
+
+  // History is secondary: a failed history write must not undo the real change.
+  logHistory(hist, projectId) {
+    this.sbInsertHistory(hist, projectId).catch(error => console.warn('History sync failed:', error));
+  },
+
+  // Add a task locally, wait for the server, and remove it again if the server refused.
+  async addSubtask(projectId, task, hist) {
+    const db = this.load();
+    const project = db.projects.find(p => p.id === projectId);
+    if (!project) throw new Error('Không tìm thấy công trình.');
+    project.subtasks = project.subtasks || [];
+    project.subtasks.push(task);
+    if (hist) {
+      project.history = project.history || [];
+      project.history.push(hist);
+    }
+    this.save(db);
+    try {
+      await this.sbInsertSubtask(task, projectId);
+    } catch (err) {
+      const dbRollback = this.load();
+      const prjRollback = dbRollback.projects.find(p => p.id === projectId);
+      if (prjRollback) {
+        prjRollback.subtasks = (prjRollback.subtasks || []).filter(st => st.id !== task.id);
+        if (hist) prjRollback.history = (prjRollback.history || []).filter(h => h.timestamp !== hist.timestamp);
+        this.save(dbRollback);
+      }
+      throw this.saveError(err, 'Chưa lưu được nhiệm vụ lên máy chủ');
+    }
+    if (hist) this.logHistory(hist, projectId);
+    return task;
+  },
+
+  // Change task fields locally, wait for the server, and restore the old values on failure.
+  // `localFields` uses app names (assignedTo); `dbFields` uses column names (assigned_to).
+  async updateSubtask(projectId, taskId, localFields, dbFields, hist) {
+    const db = this.load();
+    const project = db.projects.find(p => p.id === projectId);
+    const task = project?.subtasks?.find(st => st.id === taskId);
+    if (!task) throw new Error('Không tìm thấy nhiệm vụ.');
+    const previous = {};
+    Object.keys(localFields).forEach(key => { previous[key] = task[key]; });
+    Object.assign(task, localFields);
+    if (hist) {
+      project.history = project.history || [];
+      project.history.push(hist);
+    }
+    this.save(db);
+    try {
+      await this.sbUpdateSubtask(taskId, dbFields);
+    } catch (err) {
+      const dbRollback = this.load();
+      const prjRollback = dbRollback.projects.find(p => p.id === projectId);
+      const taskRollback = prjRollback?.subtasks?.find(st => st.id === taskId);
+      if (taskRollback) Object.assign(taskRollback, previous);
+      if (prjRollback && hist) prjRollback.history = (prjRollback.history || []).filter(h => h.timestamp !== hist.timestamp);
+      if (prjRollback) this.save(dbRollback);
+      throw this.saveError(err, 'Chưa lưu được thay đổi nhiệm vụ lên máy chủ');
+    }
+    if (hist) this.logHistory(hist, projectId);
+    return task;
   },
 
   // Add Small Scope Hạng mục Phát sinh Nhỏ
