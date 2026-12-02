@@ -1,6 +1,6 @@
 // New entry flows (js/workflow.js) on real-shaped data with every write mocked:
 // new project with customer info, quick assign with due date, one daily report per day,
-// the soft gate for a missed day and the "Hôm nay ai đã báo cáo?" card.
+// the optional catch-up link for a missed day and the "Hôm nay ai đã báo cáo?" card.
 // Run: node tests/workflow-flows.cjs  (Playwright + Edge, all data and network isolated)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -137,21 +137,19 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     assert.deepEqual(todayLog.items.map(i => i.taskId), ['t1', 't2']);
     console.log('PASS daily report covers all tasks at once, needs a reason for "Vướng" and a photo');
 
-    // 4. Soft gate: Út did not report the last working day and cannot dismiss the ask.
+    // 4. No blocking ask for a missed day: only a quiet, optional "Báo bổ sung" link.
     await page.waitForFunction(() => !document.getElementById('app-modal'));
     await page.evaluate(() => Workflow.decorateWorkerView(users.usr_ut, () => {}));
-    assert.equal(await page.locator('.wf-gate').isVisible(), true);
-    assert.equal(await page.locator('#modal-close-btn').count(), 0, 'no × on the gate');
-    await page.mouse.click(5, 5);
-    assert.equal(await page.locator('.wf-gate').isVisible(), true, 'tapping outside does not close it');
-    assert.match(await page.locator('.wf-daily-cta').innerText(), /Còn thiếu báo cáo/);
-    await page.click('[data-gate="off"]');
-    const att = (await db()).attendance.find(a => a.userId === 'usr_ut' && a.date === vnDate(lastWorkday));
-    assert.equal(att && att.status, 'absent', '"Hôm đó tôi nghỉ" records the day off');
+    assert.equal(await page.locator('#app-modal').count(), 0, 'nothing pops up for a missed day');
+    assert.match(await page.locator('.wf-daily-cta').innerText(), /Báo cáo cuối ngày/, 'the card talks about today');
+    assert.match(await page.locator('[data-catchup]').innerText(), /Quên báo cáo .*\? Báo bổ sung/);
+    await page.click('[data-catchup]');
+    assert.match(await page.locator('#modal-dialog-title').innerText(), /Báo cáo bù/, 'the link opens a catch-up report for that day');
+    assert.equal(await page.locator('#modal-close-btn').count(), 1, 'and it can be closed');
     await closeModal();
-    await page.evaluate(() => { Workflow._gateShown = new Set(); Workflow.decorateWorkerView(users.usr_cuong, () => {}); });
-    assert.equal(await page.locator('.wf-gate').count(), 0, 'no gate for a worker who reported');
-    console.log('PASS soft gate for a missed working day; a day off or a report clears it');
+    await page.evaluate(() => Workflow.decorateWorkerView(users.usr_cuong, () => {}));
+    assert.equal(await page.locator('[data-catchup]').count(), 0, 'no catch-up link for a worker who reported');
+    console.log('PASS a missed day only shows an optional "Báo bổ sung" link, never a blocking ask');
 
     // 5. Manager card: who has reported, who has not.
     await page.evaluate(() => { Workflow._watchDay = 0; Workflow.mountReportWatch(document.getElementById('manager-tab-content'), users.usr_luan, () => {}); });

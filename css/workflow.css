@@ -35,10 +35,9 @@
 .wf-actions-row .btn-primary { margin: 0; }
 .wf-added { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--text-secondary); }
 .wf-added i { color: var(--status-approved); }
-.wf-next, .wf-gate { display: flex; flex-direction: column; align-items: stretch; gap: 10px; text-align: center; padding: 6px 0; }
-.wf-next > i, .wf-gate > i { font-size: 2.4rem; color: var(--status-approved); margin-bottom: 4px; }
-.wf-gate > i { color: var(--status-pending); }
-.wf-next p, .wf-gate p { margin: 0; color: var(--text-secondary); }
+.wf-next { display: flex; flex-direction: column; align-items: stretch; gap: 10px; text-align: center; padding: 6px 0; }
+.wf-next > i { font-size: 2.4rem; color: var(--status-approved); margin-bottom: 4px; }
+.wf-next p { margin: 0; color: var(--text-secondary); }
 .wf-notice { font-size: 0.8rem; padding: 8px 10px; border-radius: 10px; background: rgba(197,168,128,.1); border: 1px solid rgba(197,168,128,.3); color: var(--text-secondary); margin: 0; }
 
 /* ---- due badges ---- */
@@ -78,10 +77,15 @@
 
 /* ---- worker screen call-to-action ---- */
 .wf-daily-cta {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin: 0 0 16px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border-color);
   border-left: 5px solid var(--primary); background: var(--bg-secondary);
 }
+.wf-daily-cta-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wf-daily-cta-extra {
+  display: block; width: 100%; margin-top: 10px; padding: 8px 0 0; border: none; border-top: 1px dashed var(--border-color);
+  background: none; color: var(--text-muted); font-size: 0.78rem; text-align: left; cursor: pointer;
+}
+.wf-daily-cta-extra:hover { color: var(--primary); }
 .wf-daily-cta-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wf-daily-cta-text b { font-size: 0.95rem; color: var(--text-primary); }
 .wf-daily-cta-text span { font-size: 0.78rem; color: var(--text-muted); }
@@ -89,8 +93,6 @@
   flex-shrink: 0; border: none; border-radius: 12px; padding: 11px 18px; font-weight: 800; font-size: 0.88rem; cursor: pointer;
   background: linear-gradient(135deg, var(--primary), #9E815B); color: var(--bg-primary, #111);
 }
-.wf-daily-cta.is-missed { border-left-color: var(--status-rejected); background: rgba(239,68,68,.07); }
-.wf-daily-cta.is-missed .wf-daily-cta-btn { background: var(--status-rejected); color: #fff; }
 .wf-daily-cta.is-done { border-left-color: var(--status-approved); }
 .wf-daily-cta.is-done .wf-daily-cta-btn, .wf-daily-cta.is-off .wf-daily-cta-btn { background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); }
 .wf-daily-cta.is-off { border-left-color: var(--text-muted); }

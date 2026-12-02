@@ -2,15 +2,15 @@
 //  1. Tạo công trình mới — thông tin khách hàng + chọn phòng mẫu, xong thì giao việc ngay.
 //  2. Giao việc nhanh — một form duy nhất: công trình → phòng → việc → thợ → hạn.
 //  3. Báo cáo cuối ngày của thợ — một lần cho mọi việc: Xong / Đang làm / Vướng, ảnh chung.
-//  4. Chặn mềm — mở app mà ngày làm việc trước chưa báo cáo thì phải báo bù hoặc báo nghỉ.
+//  4. Nhắc nhẹ — ngày làm việc trước chưa báo cáo thì có dòng "Báo bổ sung" (không bắt buộc).
 //  5. Thẻ "Nhập liệu hôm nay" cho Sếp/Long — ai đã/chưa báo cáo, Long đã điều phối chưa, việc quá hạn.
 //
 // project.info (khách hàng, SĐT, địa chỉ, phụ trách, ngày bắt đầu) is stored in projects.info,
 // task.dueDate (hạn việc) in subtasks.due_date.
-import { DB } from './db.js?v=20261202-live1';
+import { DB } from './db.js?v=20261202-live2';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261202-live1';
-import { DispatchStore } from './dispatch.js?v=20261202-live1';
+import { PushNotifications } from './notifications.js?v=20261202-live2';
+import { DispatchStore } from './dispatch.js?v=20261202-live2';
 
 const ROOM_PRESETS = ['Phòng khách', 'Bếp', 'Phòng ăn', 'PN master', 'PN 1', 'PN 2', 'WC', 'Ban công', 'Cầu thang', 'Văn phòng'];
 const WORKER_ROLES = ['lead_worker', 'assistant_worker'];
@@ -117,13 +117,6 @@ async function compressImage(file, max = 1000, quality = 0.7) {
   canvas.height = Math.round(img.height * scale);
   canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', quality);
-}
-
-// A modal the worker cannot dismiss by tapping outside or the × button.
-function lockModal(modal) {
-  const closeBtn = modal.element.querySelector('#modal-close-btn');
-  if (closeBtn) closeBtn.remove();
-  modal.element.addEventListener('click', e => { if (e.target === modal.element) e.stopImmediatePropagation(); }, true);
 }
 
 export const Workflow = {
@@ -451,7 +444,6 @@ export const Workflow = {
         <button type="submit" class="btn-primary wf-submit">Gửi báo cáo</button>
         <button type="button" class="wf-btn wf-btn-ghost wf-absent">${isLate ? 'Hôm đó tôi nghỉ' : 'Hôm nay tôi nghỉ'}</button>
       </form>`);
-    if (opts.locked) lockModal(modal);
     const form = modal.element.querySelector('#wf-report');
 
     form.querySelectorAll('.wf-task').forEach(card => {
@@ -556,8 +548,8 @@ export const Workflow = {
   },
 
   // ------------------------------------------------------------------ worker screen additions
-  // Call after the worker screen has rendered. Adds the daily-report card and, once per
-  // app load, the soft gate for a missed working day.
+  // Call after the worker screen has rendered. Adds the daily-report card. A missed earlier
+  // day is only offered as a quiet optional link — never a blocking ask.
   decorateWorkerView(user, rerender) {
     if (!WORKER_ROLES.includes(user.role)) return;
     const body = document.getElementById('app-body-content');
@@ -571,38 +563,15 @@ export const Workflow = {
     const missed = missedReportDay(db, user);
     const card = document.createElement('div');
     let cls = 'is-todo', title = 'Báo cáo cuối ngày', sub = `${openTasks} việc đang mở · chưa báo cáo hôm nay`, btn = 'Báo cáo';
-    if (missed) { cls = 'is-missed'; title = `Còn thiếu báo cáo ${dayLabel(missed)}`; sub = 'Báo bù trước khi làm tiếp'; btn = 'Báo bù'; }
-    else if (att && att.status === 'absent') { cls = 'is-off'; title = 'Hôm nay bạn nghỉ'; sub = 'Đã ghi nhận nghỉ'; btn = 'Đổi'; }
+    if (att && att.status === 'absent') { cls = 'is-off'; title = 'Hôm nay bạn nghỉ'; sub = 'Đã ghi nhận nghỉ'; btn = 'Đổi'; }
     else if (todayLogs.length) { cls = 'is-done'; title = 'Đã báo cáo hôm nay'; sub = `Lúc ${timeOf(todayLogs[todayLogs.length - 1].log.createdAt)} · bấm để báo thêm`; btn = 'Báo thêm'; }
     card.className = `wf-daily-cta ${cls} fade-in`;
-    card.innerHTML = `<div class="wf-daily-cta-text"><b>${esc(title)}</b><span>${esc(sub)}</span></div><button type="button" class="wf-daily-cta-btn">${esc(btn)}</button>`;
+    card.innerHTML = `<div class="wf-daily-cta-main"><div class="wf-daily-cta-text"><b>${esc(title)}</b><span>${esc(sub)}</span></div><button type="button" class="wf-daily-cta-btn">${esc(btn)}</button></div>`
+      + (missed ? `<button type="button" class="wf-daily-cta-extra" data-catchup>Quên báo cáo ${esc(dayLabel(missed))}? Báo bổ sung</button>` : '');
     const welcome = body.querySelector('.welcome-section');
     if (welcome) welcome.after(card); else body.prepend(card);
-    card.querySelector('button').addEventListener('click', () => this.openDailyReport(user, { date: missed || today }, rerender));
-
-    // Soft gate: a full-screen ask, once per app load per missed day.
-    this._gateShown = this._gateShown || new Set();
-    const key = `${user.id}|${missed}`;
-    if (missed && !this._gateShown.has(key) && !document.getElementById('app-modal')) {
-      this._gateShown.add(key);
-      const gate = Modal.create('Chưa có báo cáo', `
-        <div class="wf-gate">
-          <i class="fas fa-clipboard-list"></i>
-          <p>Bạn chưa gửi báo cáo <b>${esc(dayLabel(missed))}</b>.</p>
-          <p class="wf-hint">Gửi bù để công ty biết tiến độ, hoặc xác nhận hôm đó bạn nghỉ.</p>
-          <button type="button" class="btn-primary" data-gate="report"><i class="fas fa-pen"></i> Báo cáo bù ngay</button>
-          <button type="button" class="wf-btn wf-btn-ghost" data-gate="off">Hôm đó tôi nghỉ</button>
-        </div>`);
-      lockModal(gate);
-      gate.element.querySelector('[data-gate="report"]').addEventListener('click', () => this.openDailyReport(user, { date: missed, locked: true }, rerender));
-      gate.element.querySelector('[data-gate="off"]').addEventListener('click', () => {
-        const time = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-        DB.updateAttendance(user.id, missed, 'absent', time, 'Thợ tự báo nghỉ (báo bù)');
-        Toast.success('Đã ghi nhận nghỉ.');
-        gate.close();
-        if (rerender) rerender();
-      });
-    }
+    card.querySelector('.wf-daily-cta-btn').addEventListener('click', () => this.openDailyReport(user, { date: today }, rerender));
+    card.querySelector('[data-catchup]')?.addEventListener('click', () => this.openDailyReport(user, { date: missed }, rerender));
   },
 
   // ------------------------------------------------------------------ 5. manager watch card
