@@ -1,6 +1,6 @@
-import { DB } from './db.js?v=20261202-deadline1';
+import { DB } from './db.js?v=20261202-live1';
 import { Toast } from './components.js?v=20260915-egress-phase2';
-import { UI } from './ui.js?v=20261202-deadline1';
+import { UI } from './ui.js?v=20261202-live1';
 
 let pendingNotificationUrl = new URLSearchParams(window.location.search).has('project')
   ? window.location.href : null;
@@ -50,7 +50,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // If Supabase is unreachable but the device has a local cache, the app
   // still loads in offline mode so users are never blocked unnecessarily.
   DB.initialize().then(synced => {
-    const hasCachedData = !!localStorage.getItem('furni_report_db');
+    const hasCachedData = !!localStorage.getItem(DB.storageKey);
 
     if (!synced && !hasCachedData) {
       // Truly first-run with no connectivity — nothing to show

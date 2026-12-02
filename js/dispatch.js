@@ -7,9 +7,9 @@
 // Storage: one row per day in `crew_dispatch_days`, read on demand by date
 // (a few KB) instead of joining the full-table live sync. Until that table
 // exists the tab runs in "thử nghiệm" mode and keeps data in this browser only.
-import { DB } from './db.js?v=20261202-deadline1';
+import { DB } from './db.js?v=20261202-live1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js';
+import { PushNotifications } from './notifications.js?v=20261202-live1';
 
 const TABLE = 'crew_dispatch_days';
 const LOCAL_KEY = 'mtp_crew_dispatch_local_v1';

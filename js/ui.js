@@ -1,7 +1,8 @@
-import { DB } from './db.js?v=20261202-deadline1';
+import { DB } from './db.js?v=20261202-live1';
 import { Toast, Modal, MockImages } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js';
-import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261202-deadline1';
+import { PushNotifications } from './notifications.js?v=20261202-live1';
+import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261202-live1';
+import { Workflow } from './workflow.js?v=20261202-live1';
 
 window.showPhotoLightbox = (url) => {
   const lightbox = document.createElement('div');
@@ -572,8 +573,10 @@ export const UI = {
     const latest = logs.find(l => l.approved !== false);
     const previous = latest?.items.find(it => it.taskId === task.id);
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    // The report's own day wins, so a catch-up report sent today for yesterday is not "today".
     const ownToday = logs.find(l => l.reporterId === user.id && (
-      l.createdAt || l.timestamp
+      l.date ? l.date === today
+      : l.createdAt || l.timestamp
         ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(l.createdAt || l.timestamp)) === today
         : l.date === today));
     return {
@@ -1556,6 +1559,7 @@ export const UI = {
       }
     }
 
+    Workflow.decorateWorkerView(user, () => this.renderWorkerView(user));
   },
 
   openCrewReportModal(viewer, projectId, taskId, assigneeId, onDone, opts = {}) {
@@ -2061,7 +2065,7 @@ export const UI = {
     listContainer.querySelectorAll('.btn-assign-subtask-modal').forEach(btn => {
       btn.addEventListener('click', () => {
         const prjId = btn.getAttribute('data-project');
-        this.openAssignTaskModal(prjId, user, () => {
+        Workflow.openQuickAssign(user, { projectId: prjId }, () => {
           if (onUpdate) onUpdate(); else this.renderWorkerView(user);
         });
       });
@@ -2531,7 +2535,7 @@ export const UI = {
       shell.appendChild(fabBtn);
 
       fabBtn.addEventListener('click', () => {
-        this.openCreateProjectModal(user, () => {
+        Workflow.openCreateProject(user, () => {
           if (btnGeneral && btnGeneral.classList.contains('active')) {
             loadGeneral();
           } else if (btnProgress && btnProgress.classList.contains('active')) {
@@ -3330,6 +3334,8 @@ export const UI = {
         }
       });
     }
+
+    Workflow.mountReportWatch(container, user, () => this.renderGeneralManagement(user));
   },
 
   // SIMPLE PROGRESS BOARD VIEW (ADMIN & Marketing — no tabs)
@@ -3937,6 +3943,7 @@ export const UI = {
                   ${p.isRework ? '<span style="color:var(--status-rejected); font-weight:700;">[LỖI]</span>' : ''}
                   ${p.isSmallScope ? '<span style="color:var(--status-pending); font-weight:700;">[PHÁT SINH]</span>' : ''}
                 </div>
+                ${Workflow.projectInfoHtml(p)}
               </div>
               <div style="text-align:right; flex-shrink:0;">
                 <div style="font-size:0.7rem; color:var(--text-muted); margin-bottom:4px; text-align:right;">${doneItems.length}/${scope.length || '?'} xong</div>
@@ -4064,6 +4071,9 @@ export const UI = {
     container.querySelectorAll('.btn-board-assign-task').forEach(btn => {
       btn.addEventListener('click', () => {
         const projectId = btn.getAttribute('data-project');
+        // Trial: every "giao việc" button opens the same quick-assign form.
+        Workflow.openQuickAssign(user, { projectId }, () => this.renderProgressBoard(user));
+        if (projectId) return;
         const dispatchBtn = document.getElementById('tab-dispatch-btn');
         // Tasks are now given out from "Điều Phối Thợ"; fall back to the old dialog without it.
         if (!dispatchBtn) { this.openAssignTaskModal(projectId, user, () => this.renderProgressBoard(user)); return; }
@@ -4940,6 +4950,7 @@ export const UI = {
       <div class="project-detail-content" style="display:flex; flex-direction:column; gap:20px;">
         <div class="project-detail-summary" style="border-bottom:1px solid var(--border-color); padding-bottom:12px;">
           <h4 class="project-detail-project-name" style="font-family:var(--font-title); font-size:1.15rem; color:var(--text-primary);">${project.name}</h4>
+          ${Workflow.projectInfoHtml(project)}
           
           <p class="project-detail-deadline" style="font-size:0.8rem; color:var(--text-secondary); margin-top:4px;">
             Hạn deadline: <span style="font-weight:700; font-size:0.78rem; padding:2px 8px; border-radius:6px; background-color:rgba(197, 168, 128, 0.12); border:1px solid rgba(197, 168, 128, 0.3); color:var(--primary);">${project.deadline}</span>
@@ -5418,7 +5429,7 @@ export const UI = {
     const btnAddTask = document.getElementById('drawer-add-task-btn');
     if (btnAddTask) {
       btnAddTask.addEventListener('click', () => {
-        this.openAssignTaskModal(projectId, user, () => {
+        Workflow.openQuickAssign(user, { projectId }, () => {
           refreshAndReopenProject();
         });
       });

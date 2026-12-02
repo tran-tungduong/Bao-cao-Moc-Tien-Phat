@@ -23,8 +23,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || runtime + 'playwrigh
     await page.goto('http://127.0.0.1:' + server.address().port);
     await page.addStyleTag({content: fs.readFileSync('css/style.css', 'utf8')});
     await page.addStyleTag({content: '.fade-in{animation:none!important;opacity:1!important}#toast-container{display:none!important}'});
-    await page.addScriptTag({content: fs.readFileSync('js/db.js', 'utf8').replace('export const DB =', 'const DB =') + '\nwindow.DB=DB;'});
+    await page.addScriptTag({content: fs.readFileSync('js/db.js', 'utf8').replace(/^import .*$/gm, '').replace('export const DB =', 'const DB =') + '\nwindow.DB=DB;'});
     await page.addScriptTag({content: fs.readFileSync('js/components.js', 'utf8').replaceAll('export const ', 'const ') + '\nwindow.Toast=Toast; window.Modal=Modal;'});
+    await page.addScriptTag({content: 'window.Workflow={projectInfoHtml:()=>"",decorateWorkerView(){},mountReportWatch(){},demoLoginHtml:()=>"",bindDemoLogin(){},openQuickAssign(){},openCreateProject(){}};'});
     await page.addScriptTag({content: "window.PushNotifications={emitEvent:async()=>true,isEnabled:async()=>false,syncExistingSubscription:async()=>false};"});
     await page.addScriptTag({content: fs.readFileSync('js/ui.js', 'utf8').replace(/^import .*;\r?\n/gm, '').replaceAll('export const ', 'const ') + '\nwindow.UI=UI;'});
     await page.clock.install({time:new Date('2026-10-28T02:00:00Z')});

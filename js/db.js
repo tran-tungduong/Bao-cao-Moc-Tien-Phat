@@ -1,5 +1,6 @@
 // FurniReport Mock Database Client with LocalStorage Persistence
 const DB_KEY = 'furni_report_db';
+const SESSION_KEY = 'furni_session';
 
 // SUPABASE CONFIGURATION
 // Sếp hãy điền thông tin dự án Supabase của mình ở đây để chạy đám mây:
@@ -24,8 +25,7 @@ const DEFAULT_USERS = [
   { id: 'usr_duong', username: 'duong.tran', password: '123', name: 'Trần Tùng Dương (Marketing)', role: 'marketing', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=60' },
   { id: 'usr_cuong', username: 'cuong.tran', password: '123', name: 'Trần Nhật Cường (Thợ chính)', role: 'lead_worker', avatar: 'https://images.unsplash.com/photo-1489980508314-941910ded1f4?w=100&auto=format&fit=crop&q=60' },
   { id: 'usr_ut', username: 'ut.ut', password: '123', name: 'Út Út (Thợ chính)', role: 'lead_worker', avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100&auto=format&fit=crop&q=60' },
-  { id: 'usr_minhnhat', username: 'minh.nhat', password: '123', name: 'Minh Nhật (Thợ phụ)', role: 'assistant_worker', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60' },
-  { id: 'usr_bom', username: 'bom', password: '123', name: 'Bom (Thợ phụ)', role: 'assistant_worker', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&auto=format&fit=crop&q=60' }
+  { id: 'usr_minhnhat', username: 'minh.nhat', password: '123', name: 'Minh Nhật (Thợ phụ)', role: 'assistant_worker', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60' }
 ];
 
 const DEFAULT_PROJECTS = [];
@@ -33,6 +33,7 @@ const DEFAULT_PROJECTS = [];
 const DEFAULT_ATTENDANCE = [];
 
 export const DB = {
+  storageKey: DB_KEY,
   syncState: 'connecting',
   syncTimer: null,
   syncPromise: null,
@@ -418,6 +419,7 @@ export const DB = {
               isSmallScope: p.is_small_scope,
               assignees: p.assignees || [],
               scope: p.scope || [],
+              ...(p.info && Object.keys(p.info).length ? { info: p.info } : {}),
               subtasks: (subtasks || []).filter(st => st.project_id === p.id).map(st => ({
                 id: st.id,
                 title: st.title,
@@ -425,7 +427,8 @@ export const DB = {
                 status: st.status,
                 type: st.type,
                 completedAt: st.completed_at,
-                items: st.items || []
+                items: st.items || [],
+                ...(st.due_date ? { dueDate: st.due_date } : {})
               })),
               dailyLogs: (dailyLogs || []).filter(dl => dl.project_id === p.id).map(dl => ({
                 id: dl.id,
@@ -535,7 +538,8 @@ export const DB = {
         is_rework: p.isRework || false,
         is_small_scope: p.isSmallScope || false,
         assignees: p.assignees || [],
-        scope: p.scope || []
+        scope: p.scope || [],
+        info: p.info || {}
       });
       if (error) {
         console.error('Supabase write error details:', error);
@@ -574,7 +578,8 @@ export const DB = {
         status: st.status,
         type: st.type,
         completed_at: st.completedAt || null,
-        items: st.items || []
+        items: st.items || [],
+        due_date: st.dueDate || null
       });
       if (error) {
         console.error('Supabase write error details:', error);
@@ -772,7 +777,7 @@ export const DB = {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('reset') === '1') {
       localStorage.removeItem(DB_KEY);
-      localStorage.removeItem('furni_session');
+      localStorage.removeItem(SESSION_KEY);
       this.resetServerDb(); // Also reset the server in background!
       // Clean query parameter from address bar
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -792,14 +797,13 @@ export const DB = {
         systemLogs: []
       };
       localStorage.setItem(DB_KEY, JSON.stringify(db));
-      localStorage.removeItem('furni_session'); // Clear session
+      localStorage.removeItem(SESSION_KEY); // Clear session
       return db;
     }
     
-    // Auto-update: Ensure the 2 new assistant workers exist in db.users
+    // Auto-update: Ensure the assistant worker exists in db.users (Bom, Tài đã nghỉ — không tự thêm lại)
     const targetAssistants = [
-      { id: 'usr_minhnhat', username: 'minh.nhat', password: '123', name: 'Minh Nhật (Thợ phụ)', role: 'assistant_worker', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60' },
-      { id: 'usr_bom', username: 'bom', password: '123', name: 'Bom (Thợ phụ)', role: 'assistant_worker', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=100&auto=format&fit=crop&q=60' }
+      { id: 'usr_minhnhat', username: 'minh.nhat', password: '123', name: 'Minh Nhật (Thợ phụ)', role: 'assistant_worker', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=60' }
     ];
     let dbChanged = false;
     targetAssistants.forEach(a => {
@@ -881,7 +885,7 @@ export const DB = {
   },
 
   getCurrentUser() {
-    const session = localStorage.getItem('furni_session');
+    const session = localStorage.getItem(SESSION_KEY);
     return session ? JSON.parse(session) : null;
   },
 
@@ -890,7 +894,7 @@ export const DB = {
     const db = this.load();
     const user = db.users.find(u => u.username === username.trim() && u.password === password.trim());
     if (user) {
-      localStorage.setItem('furni_session', JSON.stringify(user));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(user));
       return user;
     }
     return null;
@@ -899,7 +903,7 @@ export const DB = {
   // Logout
   logout() {
     this.stopLiveSync();
-    localStorage.removeItem('furni_session');
+    localStorage.removeItem(SESSION_KEY);
   },
 
   // Get all projects
@@ -1486,7 +1490,7 @@ export const DB = {
   // submittedById: set when someone files this report on behalf of userId (e.g. Minh Nhật
   // reporting a lead's task from the crew summary). It is kept inside each item because the
   // items JSON is the only free-form field stored in Supabase.
-  submitDailyLog(projectId, status, note, photos = [], userId, expectedCompletionDate = '', items = [], approverId = '', submittedById = '') {
+  submitDailyLog(projectId, status, note, photos = [], userId, expectedCompletionDate = '', items = [], approverId = '', submittedById = '', reportDate = '') {
     const db = this.load();
     const project = db.projects.find(p => p.id === projectId);
     const user = db.users.find(u => u.id === userId);
@@ -1502,7 +1506,9 @@ export const DB = {
       const isAssistant = user && user.role === 'assistant_worker';
 
       // Report day follows Vietnam time (UTC+7), not UTC, so early-morning reports land on the right day.
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      // reportDate (YYYY-MM-DD) lets a worker file a missed report for an earlier day.
+      const today = /^\d{4}-\d{2}-\d{2}$/.test(reportDate) ? reportDate
+        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const todayRecord = db.attendance ? db.attendance.find(a => a.userId === userId && a.date === today) : null;
       const isWorkshopToday = todayRecord && (todayRecord.isWorkingAtWorkshop === true || todayRecord.isWorkingAtWorkshop === 'true');
 

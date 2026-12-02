@@ -1,0 +1,158 @@
+/* Workflows: quick assign, new project, daily report, report watch. */
+
+/* ---- shared form bits ---- */
+.wf-form { display: flex; flex-direction: column; gap: 8px; }
+.wf-label { font-size: 0.8rem; font-weight: 700; color: var(--text-primary); margin-top: 6px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.wf-label em { color: var(--status-rejected); font-style: normal; }
+.wf-hint { font-size: 0.74rem; font-weight: 400; color: var(--text-muted); }
+.wf-muted { color: var(--text-muted); }
+.wf-form .form-input, .wf-form .form-select { padding-left: 12px; margin: 0; }
+.wf-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.wf-grid2 > div { display: flex; flex-direction: column; gap: 6px; }
+.wf-inline { display: flex; gap: 8px; align-items: center; }
+.wf-inline .form-input { flex: 1; }
+.wf-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wf-chip {
+  border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary);
+  border-radius: 999px; padding: 7px 13px; font-size: 0.82rem; cursor: pointer; line-height: 1.2;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.wf-chip small { color: var(--text-muted); font-size: 0.7rem; }
+.wf-chip.is-on { background: var(--primary); border-color: var(--primary); color: var(--bg-primary, #111); font-weight: 700; }
+.wf-chip.is-on small { color: inherit; opacity: .75; }
+.wf-chip-add { border-style: dashed; color: var(--primary); }
+.wf-people .wf-chip { padding: 9px 14px; }
+.wf-date { max-width: 170px; height: 36px; }
+.wf-btn {
+  border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary);
+  border-radius: 10px; padding: 9px 14px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.wf-btn:disabled { opacity: .55; cursor: default; }
+.wf-btn-ghost { background: transparent; }
+.wf-submit { margin-top: 10px; }
+.wf-actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.wf-actions-row .btn-primary { margin: 0; }
+.wf-added { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--text-secondary); }
+.wf-added i { color: var(--status-approved); }
+.wf-next, .wf-gate { display: flex; flex-direction: column; align-items: stretch; gap: 10px; text-align: center; padding: 6px 0; }
+.wf-next > i, .wf-gate > i { font-size: 2.4rem; color: var(--status-approved); margin-bottom: 4px; }
+.wf-gate > i { color: var(--status-pending); }
+.wf-next p, .wf-gate p { margin: 0; color: var(--text-secondary); }
+.wf-notice { font-size: 0.8rem; padding: 8px 10px; border-radius: 10px; background: rgba(197,168,128,.1); border: 1px solid rgba(197,168,128,.3); color: var(--text-secondary); margin: 0; }
+
+/* ---- due badges ---- */
+.wf-due { font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: rgba(156,163,175,.15); color: var(--text-secondary); white-space: nowrap; }
+.wf-due.is-today { background: rgba(235,147,50,.16); color: var(--status-pending); }
+.wf-due.is-late { background: rgba(239,68,68,.14); color: var(--status-rejected); }
+
+/* ---- project info in project details ---- */
+.wf-project-info { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 0.8rem; color: var(--text-secondary); }
+.wf-project-info i { color: var(--primary); width: 14px; }
+.wf-project-info a { color: var(--primary); text-decoration: none; font-weight: 700; }
+
+/* ---- worker daily report ---- */
+.wf-report-group h4 { font-size: 0.86rem; margin: 10px 0 6px; color: var(--primary); }
+.wf-task { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; margin-bottom: 8px; background: var(--bg-secondary); display: flex; flex-direction: column; gap: 8px; }
+.wf-task.is-picked { border-color: var(--primary); }
+.wf-task-head { display: flex; flex-direction: column; gap: 3px; }
+.wf-task-head b { font-size: 0.9rem; color: var(--text-primary); }
+.wf-task-head span { font-size: 0.75rem; color: var(--text-muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.wf-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.wf-seg-btn {
+  border: 1px solid var(--border-color); background: var(--bg-input, transparent); color: var(--text-secondary);
+  border-radius: 10px; padding: 10px 4px; font-size: 0.8rem; font-weight: 700; cursor: pointer; min-height: 42px;
+}
+.wf-seg-btn.is-on.is-done { background: var(--status-approved); border-color: var(--status-approved); color: #fff; }
+.wf-seg-btn.is-on.is-doing { background: var(--status-pending); border-color: var(--status-pending); color: #fff; }
+.wf-seg-btn.is-on.is-blocked { background: var(--status-rejected); border-color: var(--status-rejected); color: #fff; }
+.wf-form .wf-note { min-height: 52px; height: 60px; }
+.wf-photo-add {
+  display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px;
+  border: 1.5px dashed var(--primary); border-radius: 12px; color: var(--primary); font-weight: 700; cursor: pointer;
+}
+.wf-photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.wf-photo { position: relative; width: 72px; height: 72px; }
+.wf-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.wf-photo button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: none; background: var(--status-rejected); color: #fff; cursor: pointer; line-height: 1; }
+
+/* ---- worker screen call-to-action ---- */
+.wf-daily-cta {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 0 16px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border-color);
+  border-left: 5px solid var(--primary); background: var(--bg-secondary);
+}
+.wf-daily-cta-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wf-daily-cta-text b { font-size: 0.95rem; color: var(--text-primary); }
+.wf-daily-cta-text span { font-size: 0.78rem; color: var(--text-muted); }
+.wf-daily-cta-btn {
+  flex-shrink: 0; border: none; border-radius: 12px; padding: 11px 18px; font-weight: 800; font-size: 0.88rem; cursor: pointer;
+  background: linear-gradient(135deg, var(--primary), #9E815B); color: var(--bg-primary, #111);
+}
+.wf-daily-cta.is-missed { border-left-color: var(--status-rejected); background: rgba(239,68,68,.07); }
+.wf-daily-cta.is-missed .wf-daily-cta-btn { background: var(--status-rejected); color: #fff; }
+.wf-daily-cta.is-done { border-left-color: var(--status-approved); }
+.wf-daily-cta.is-done .wf-daily-cta-btn, .wf-daily-cta.is-off .wf-daily-cta-btn { background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary); }
+.wf-daily-cta.is-off { border-left-color: var(--text-muted); }
+
+/* ---- manager watch card ---- */
+.wf-watch { border: 1px solid var(--border-color); border-radius: 16px; background: var(--bg-secondary); padding: 14px; margin-bottom: 16px; }
+.wf-watch-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.wf-watch-head h3 { font-size: 0.95rem; margin: 0; color: var(--text-primary); display: flex; gap: 8px; align-items: center; }
+.wf-watch-head h3 i { color: var(--primary); }
+.wf-tabs { display: flex; border: 1px solid var(--border-color); border-radius: 999px; overflow: hidden; }
+.wf-tabs button { border: none; background: transparent; color: var(--text-secondary); font-size: 0.75rem; padding: 5px 10px; cursor: pointer; }
+.wf-tabs button.is-on { background: var(--primary); color: var(--bg-primary, #111); font-weight: 700; }
+.wf-watch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.wf-watch-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wf-watch-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name pill" "rate rate"; gap: 4px 10px; padding: 9px 0; border-top: 1px solid var(--border-color); align-items: center; }
+.wf-watch-row:first-child { border-top: none; }
+.wf-watch-name { grid-area: name; display: flex; flex-direction: column; min-width: 0; }
+.wf-watch-name b { font-size: 0.86rem; color: var(--text-primary); }
+.wf-watch-name span { font-size: 0.72rem; color: var(--text-muted); }
+.wf-watch-row > .wf-pill { grid-area: pill; }
+.wf-rate { grid-area: rate; display: flex; align-items: center; gap: 8px; font-size: 0.7rem; color: var(--text-muted); }
+.wf-rate:empty { display: none; }
+.wf-rate-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(156,163,175,.2); overflow: hidden; }
+.wf-rate-bar i { display: block; height: 100%; background: var(--status-approved); }
+.wf-rate-bar i.is-mid { background: var(--status-pending); }
+.wf-rate-bar i.is-low { background: var(--status-rejected); }
+.wf-pill { font-size: 0.72rem; font-weight: 700; padding: 4px 9px; border-radius: 999px; white-space: nowrap; background: rgba(156,163,175,.15); color: var(--text-secondary); }
+.wf-pill.is-ok { background: rgba(46,204,113,.14); color: var(--status-approved); }
+.wf-pill.is-miss { background: rgba(239,68,68,.12); color: var(--status-rejected); }
+.wf-pill.is-late { background: rgba(235,147,50,.16); color: var(--status-pending); }
+.wf-pill.is-off { background: rgba(156,163,175,.15); color: var(--text-muted); }
+.wf-overdue { margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(239,68,68,.06); border: 1px solid rgba(239,68,68,.2); }
+.wf-overdue p { margin: 0 0 6px; font-weight: 700; font-size: 0.82rem; color: var(--status-rejected); }
+.wf-overdue ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--text-secondary); }
+
+.wf-watch-summary { font-size: 0.95rem; color: var(--text-primary); margin: 0 0 10px; line-height: 1.4; }
+.wf-red { color: var(--status-rejected); }
+.wf-green { color: var(--status-approved); }
+.wf-watch-dispatch { display: flex; gap: 8px; align-items: center; font-size: 0.82rem; color: var(--text-secondary); padding: 9px 11px; border-radius: 10px; background: rgba(156,163,175,.1); margin-bottom: 6px; }
+.wf-watch-dispatch i { color: var(--primary); }
+.wf-watch-dispatch.is-miss { background: rgba(239,68,68,.08); }
+.wf-watch-dispatch.is-miss b { color: var(--status-rejected); }
+.wf-watch-dispatch.is-ok b { color: var(--status-approved); }
+.wf-group-title { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; margin: 12px 0 4px; }
+.wf-people-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wf-person { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--border-color); font-size: 0.88rem; }
+.wf-person:first-child { border-top: none; }
+.wf-person i { width: 16px; text-align: center; }
+.wf-person b { color: var(--text-primary); }
+.wf-person span { margin-left: auto; font-size: 0.78rem; color: var(--text-muted); }
+.wf-person.is-miss i { color: var(--status-rejected); }
+.wf-person.is-ok i { color: var(--status-approved); }
+.wf-person.is-late i, .wf-person.is-late span { color: var(--status-pending); }
+.wf-off-line { font-size: 0.76rem; color: var(--text-muted); margin: 8px 0 0; }
+.wf-consistency { margin-top: 12px; border-top: 1px dashed var(--border-color); padding-top: 8px; }
+.wf-consistency summary { cursor: pointer; font-size: 0.82rem; font-weight: 700; color: var(--text-secondary); }
+.wf-consistency summary span { font-weight: 400; color: var(--text-muted); }
+.wf-consistency ul { list-style: none; margin: 8px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wf-consistency li { display: grid; grid-template-columns: 90px 1fr auto; gap: 8px; align-items: center; font-size: 0.78rem; color: var(--text-secondary); }
+.wf-c-num { color: var(--text-muted); font-size: 0.72rem; }
+.wf-watch .wf-watch-actions { margin: 12px 0 0; }
+
+@media (max-width: 360px) {
+  .wf-grid2, .wf-actions-row, .wf-watch-actions { grid-template-columns: 1fr; }
+}

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 
-const source = fs.readFileSync('js/db.js', 'utf8');
+const source = fs.readFileSync('js/db.js', 'utf8').replace(/^import .*$/gm, '');
 
 function harness() {
   const cache = new Map();
