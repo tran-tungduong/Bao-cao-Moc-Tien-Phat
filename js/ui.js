@@ -1,7 +1,7 @@
-import { DB } from './db.js?v=20261201-savefix1';
+import { DB } from './db.js?v=20261202-deadline1';
 import { Toast, Modal, MockImages } from './components.js?v=20260915-egress-phase2';
 import { PushNotifications } from './notifications.js';
-import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261201-savefix1';
+import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261202-deadline1';
 
 window.showPhotoLightbox = (url) => {
   const lightbox = document.createElement('div');
@@ -3929,8 +3929,11 @@ export const UI = {
               <div style="flex:1; min-width:0;">
                 <div style="font-family:var(--font-title); font-size:0.95rem; font-weight:700; color:var(--text-primary); margin-bottom:3px; word-break:break-word; line-height:1.3;">${p.name}</div>
                 <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:3px; font-size:0.72rem; color:var(--text-secondary);">
-                  <span>Hạn bàn giao: <strong>${p.deadline}</strong></span>
+                  ${this.canPostponeDeadline(user, p)
+                    ? `<button type="button" class="btn-postpone-deadline deadline-chip" data-project="${p.id}" title="Bấm để dời hạn">Hạn bàn giao: <strong>${p.deadline}</strong> <i class="fas fa-pen"></i></button>`
+                    : `<span>Hạn bàn giao: <strong>${p.deadline}</strong></span>`}
                   ${this.getCountdownBadge(p.deadline, p.isCompleted)}
+                  ${this.deadlineChangesBadge(p)}
                   ${p.isRework ? '<span style="color:var(--status-rejected); font-weight:700;">[LỖI]</span>' : ''}
                   ${p.isSmallScope ? '<span style="color:var(--status-pending); font-weight:700;">[PHÁT SINH]</span>' : ''}
                 </div>
@@ -4081,6 +4084,13 @@ export const UI = {
         if (pid) {
           this.openProjectDetailsDrawer(pid, user, () => this.renderProgressBoard(user));
         }
+      });
+    });
+
+    container.querySelectorAll('.btn-postpone-deadline').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openPostponeDeadlineModal(btn.getAttribute('data-project'), user, () => this.renderProgressBoard(user));
       });
     });
 
@@ -4932,9 +4942,13 @@ export const UI = {
           <h4 class="project-detail-project-name" style="font-family:var(--font-title); font-size:1.15rem; color:var(--text-primary);">${project.name}</h4>
           
           <p class="project-detail-deadline" style="font-size:0.8rem; color:var(--text-secondary); margin-top:4px;">
-            Hạn deadline: <span style="font-weight:700; font-size:0.78rem; padding:2px 8px; border-radius:6px; background-color:rgba(197, 168, 128, 0.12); border:1px solid rgba(197, 168, 128, 0.3); color:var(--primary);">${project.deadline}</span> 
+            Hạn deadline: <span style="font-weight:700; font-size:0.78rem; padding:2px 8px; border-radius:6px; background-color:rgba(197, 168, 128, 0.12); border:1px solid rgba(197, 168, 128, 0.3); color:var(--primary);">${project.deadline}</span>
             (Hạn gốc: ${project.originalDeadline})
+            ${this.deadlineChangesBadge(project)}
           </p>
+          ${this.canPostponeDeadline(user, project) ? `
+            <button type="button" id="drawer-btn-postpone-deadline" class="btn-postpone-deadline-drawer"><i class="fas fa-calendar-plus"></i> Dời hạn</button>
+          ` : ''}
         </div>
 
         <!-- System state & action buttons -->
@@ -5053,6 +5067,13 @@ export const UI = {
         }
       }, 80);
     };
+
+    const btnPostpone = document.getElementById('drawer-btn-postpone-deadline');
+    if (btnPostpone) {
+      btnPostpone.addEventListener('click', () => {
+        this.openPostponeDeadlineModal(projectId, user, refreshAndReopenProject);
+      });
+    }
 
     // ── SCOPE MANAGER BINDINGS ──────────────────────────────────────────
     const bindScopeManager = () => {
@@ -6525,6 +6546,121 @@ export const UI = {
   },
 
   // 11.1 OPEN EDIT PROJECT MODAL FOR MANAGER
+  // ---- Dời hạn công trình ------------------------------------------------
+  canPostponeDeadline(user, project) {
+    return !!user && !!project && !project.isCompleted && !DB.isWorkshopProject(project)
+      && ['manager', 'kts', 'sales'].includes(user.role);
+  },
+
+  deadlineChangesBadge(project) {
+    const n = DB.countDeadlineChanges(project);
+    return n ? `<span class="deadline-moved-badge" title="Số lần đã dời hạn (xem lý do trong Nhật ký hệ thống)"><i class="fas fa-clock-rotate-left"></i> Đã dời ${n} lần</span>` : '';
+  },
+
+  openPostponeDeadlineModal(projectId, user, onDone) {
+    const project = DB.getProject(projectId);
+    if (!project) { Toast.error('Không tìm thấy công trình.'); return; }
+    const esc = value => this.escapeWorkerText(value);
+    const vnToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const addDays = (iso, n) => {
+      const d = new Date(`${iso}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    const pretty = iso => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return iso || 'chưa đặt';
+      const d = new Date(`${iso}T12:00:00Z`);
+      const weekday = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', timeZone: 'UTC' }).format(d);
+      return `${weekday}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+    };
+    const current = /^\d{4}-\d{2}-\d{2}$/.test(project.deadline || '') ? project.deadline : vnToday;
+    // Count from the later of the current deadline and today, so an overdue project
+    // never gets a "new" deadline that is already in the past.
+    const base = current > vnToday ? current : vnToday;
+    const reasons = ['Khách đổi thiết kế', 'Chờ vật tư / phụ kiện', 'Phát sinh hạng mục', 'Thiếu thợ', 'Mặt bằng chưa sẵn sàng'];
+    const moved = DB.countDeadlineChanges(project);
+
+    const modal = Modal.create('Dời hạn công trình', `
+      <form id="postpone-deadline-form" class="postpone-form">
+        <div class="postpone-current">
+          <b>${esc(project.name)}</b>
+          <span>Hạn hiện tại: <strong>${esc(pretty(project.deadline))}</strong></span>
+          <span>Hạn gốc: ${esc(pretty(project.originalDeadline))}${moved ? ` · đã dời ${moved} lần` : ''}</span>
+        </div>
+
+        <label class="form-label">Dời thêm <span class="postpone-hint">(tính từ ${base === current ? 'hạn hiện tại' : 'hôm nay, vì hạn đã qua'})</span></label>
+        <div class="postpone-chips" id="postpone-quick">
+          <button type="button" class="postpone-chip" data-days="3">+3 ngày</button>
+          <button type="button" class="postpone-chip" data-days="7">+7 ngày</button>
+          <button type="button" class="postpone-chip" data-days="14">+14 ngày</button>
+        </div>
+        <label class="form-label" for="postpone-date">Hoặc chọn ngày</label>
+        <input type="date" id="postpone-date" class="form-input" style="padding-left:14px;">
+        <p class="postpone-preview" id="postpone-preview">Chưa chọn hạn mới.</p>
+
+        <label class="form-label" for="postpone-reason">Lý do dời hạn <span style="color:var(--status-rejected);">*</span></label>
+        <div class="postpone-chips" id="postpone-reasons">
+          ${reasons.map(r => `<button type="button" class="postpone-chip" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}
+        </div>
+        <textarea id="postpone-reason" class="form-textarea" rows="2" placeholder="Ghi rõ lý do để Sếp và đội nắm được…"></textarea>
+
+        <button type="submit" class="btn-primary">Lưu hạn mới</button>
+      </form>`);
+
+    const form = modal.element.querySelector('#postpone-deadline-form');
+    const dateInput = form.querySelector('#postpone-date');
+    const preview = form.querySelector('#postpone-preview');
+    const reasonInput = form.querySelector('#postpone-reason');
+    const drawPreview = () => {
+      form.querySelectorAll('[data-days]').forEach(b => b.classList.toggle('is-on', addDays(base, Number(b.dataset.days)) === dateInput.value));
+      const value = dateInput.value;
+      if (!value) { preview.textContent = 'Chưa chọn hạn mới.'; preview.className = 'postpone-preview'; return; }
+      const diff = Math.round((new Date(`${value}T12:00:00Z`) - new Date(`${current}T12:00:00Z`)) / 86400000);
+      const change = diff === 0 ? 'trùng hạn hiện tại' : diff > 0 ? `lùi ${diff} ngày so với hạn hiện tại` : `sớm hơn ${-diff} ngày so với hạn hiện tại`;
+      preview.innerHTML = `Hạn mới: <strong>${esc(pretty(value))}</strong> (${esc(change)})`;
+      preview.className = `postpone-preview ${diff === 0 ? 'is-warn' : 'is-ok'}`;
+    };
+    form.querySelector('#postpone-quick').addEventListener('click', e => {
+      const b = e.target.closest('[data-days]');
+      if (!b) return;
+      dateInput.value = addDays(base, Number(b.dataset.days));
+      drawPreview();
+    });
+    dateInput.addEventListener('change', drawPreview);
+    dateInput.addEventListener('input', drawPreview);
+    form.querySelector('#postpone-reasons').addEventListener('click', e => {
+      const b = e.target.closest('[data-reason]');
+      if (!b) return;
+      const text = b.dataset.reason;
+      const now = reasonInput.value.trim();
+      if (!now.includes(text)) reasonInput.value = now ? `${now}; ${text}` : text;
+      b.classList.add('is-on');
+      reasonInput.focus();
+    });
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn.disabled) return;
+      if (!dateInput.value) { Toast.error('Vui lòng chọn hạn mới.'); return; }
+      if (dateInput.value === project.deadline) { Toast.error('Hạn mới đang trùng với hạn hiện tại.'); return; }
+      if (!reasonInput.value.trim()) { Toast.error('Vui lòng ghi lý do dời hạn.'); reasonInput.focus(); return; }
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Đang lưu...';
+      try {
+        await DB.postponeDeadline(projectId, dateInput.value, reasonInput.value, user.id);
+      } catch (err) {
+        Toast.error(esc(err.message));
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Lưu hạn mới';
+        return;
+      }
+      Toast.success(`Đã dời hạn sang ${esc(pretty(dateInput.value))}.`);
+      modal.close();
+      if (onDone) onDone();
+    });
+  },
+
   openEditProjectModal(projectId, user, onComplete) {
     const db = DB.load();
     const project = db.projects.find(p => p.id === projectId);

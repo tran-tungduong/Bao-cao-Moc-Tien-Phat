@@ -1871,6 +1871,50 @@ export const DB = {
     return false;
   },
 
+  // ---- Dời hạn công trình: always with a reason, recorded in the project history.
+  DEADLINE_HISTORY_PREFIX: 'Dời hạn công trình',
+
+  // How many times the deadline was moved with "Dời hạn" (read from the history log).
+  countDeadlineChanges(project) {
+    return (project && project.history || []).filter(h => String(h.action || '').startsWith(this.DEADLINE_HISTORY_PREFIX)).length;
+  },
+
+  // Move the deadline, wait for the server, and restore the old date if it refused.
+  async postponeDeadline(projectId, newDeadline, reason, userId) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(newDeadline || ''))) throw new Error('Vui lòng chọn ngày hạn mới.');
+    const why = String(reason || '').trim();
+    if (!why) throw new Error('Vui lòng ghi lý do dời hạn.');
+    const db = this.load();
+    const project = db.projects.find(p => p.id === projectId);
+    if (!project) throw new Error('Không tìm thấy công trình.');
+    const oldDeadline = project.deadline;
+    if (oldDeadline === newDeadline) throw new Error('Hạn mới đang trùng với hạn hiện tại.');
+    const user = db.users.find(u => u.id === userId);
+    const hist = {
+      timestamp: new Date().toISOString(),
+      action: `${this.DEADLINE_HISTORY_PREFIX}: ${oldDeadline || 'chưa đặt'} → ${newDeadline}. Lý do: ${why}`,
+      user: user ? user.name : 'Nhân viên'
+    };
+    project.deadline = newDeadline;
+    project.history = project.history || [];
+    project.history.push(hist);
+    this.save(db);
+    try {
+      await this.sbUpdateProject(projectId, { deadline: newDeadline });
+    } catch (err) {
+      const dbRollback = this.load();
+      const prjRollback = dbRollback.projects.find(p => p.id === projectId);
+      if (prjRollback) {
+        prjRollback.deadline = oldDeadline;
+        prjRollback.history = (prjRollback.history || []).filter(h => h.timestamp !== hist.timestamp);
+        this.save(dbRollback);
+      }
+      throw this.saveError(err, 'Chưa lưu được hạn mới lên máy chủ');
+    }
+    this.logHistory(hist, projectId);
+    return project;
+  },
+
   updateProjectInfo(projectId, newName, newDeadline, userId, assignees = null, scope = null) {
     const db = this.load();
     const project = db.projects.find(p => p.id === projectId);

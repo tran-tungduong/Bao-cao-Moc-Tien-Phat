@@ -3561,3 +3561,36 @@ body.modal-open .app-body {
 [data-theme="light"] ::-webkit-scrollbar-thumb {
   background: #94A3B8;
 }
+
+/* --- Dời hạn công trình --- */
+.deadline-chip {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  background: rgba(197, 168, 128, 0.1); border: 1px dashed rgba(197, 168, 128, 0.55);
+  color: var(--text-secondary); font: inherit; font-size: 0.72rem; padding: 2px 8px; border-radius: 6px;
+}
+.deadline-chip strong { color: var(--text-primary); }
+.deadline-chip i { color: var(--primary); font-size: 0.65rem; }
+.deadline-chip:hover { border-style: solid; }
+.deadline-moved-badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 0.68rem; font-weight: 700;
+  padding: 2px 8px; border-radius: 6px; background: rgba(235, 147, 50, 0.14); color: var(--status-pending);
+}
+.btn-postpone-deadline-drawer {
+  margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  background: rgba(197, 168, 128, 0.12); border: 1px solid rgba(197, 168, 128, 0.4); color: var(--primary);
+  font-size: 0.8rem; font-weight: 700; padding: 7px 12px; border-radius: 9px;
+}
+.postpone-form { display: flex; flex-direction: column; gap: 10px; }
+.postpone-form .form-label { margin: 4px 0 0; }
+.postpone-current { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--border-color); font-size: 0.8rem; color: var(--text-secondary); }
+.postpone-current b { font-size: 0.92rem; color: var(--text-primary); }
+.postpone-hint { font-weight: 400; color: var(--text-muted); font-size: 0.74rem; }
+.postpone-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.postpone-chip {
+  border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary);
+  border-radius: 999px; padding: 7px 13px; font-size: 0.82rem; cursor: pointer;
+}
+.postpone-chip.is-on { background: var(--primary); border-color: var(--primary); color: var(--bg-primary); font-weight: 700; }
+.postpone-preview { margin: 0; font-size: 0.82rem; color: var(--text-muted); }
+.postpone-preview.is-ok strong { color: var(--primary); }
+.postpone-preview.is-warn { color: var(--status-rejected); }
