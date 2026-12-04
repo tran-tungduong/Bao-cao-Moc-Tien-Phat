@@ -1,8 +1,8 @@
-import { DB } from './db.js?v=20261204-tasks1';
+import { DB } from './db.js?v=20261204-sync1';
 import { Toast, Modal, MockImages } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261204-tasks1';
-import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261204-tasks1';
-import { Workflow } from './workflow.js?v=20261204-tasks1';
+import { PushNotifications } from './notifications.js?v=20261204-sync1';
+import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261204-sync1';
+import { Workflow } from './workflow.js?v=20261204-sync1';
 
 window.showPhotoLightbox = (url) => {
   const lightbox = document.createElement('div');
@@ -4071,12 +4071,10 @@ export const UI = {
     container.querySelectorAll('.btn-board-assign-task').forEach(btn => {
       btn.addEventListener('click', () => {
         const projectId = btn.getAttribute('data-project');
-        // Trial: every "giao việc" button opens the same quick-assign form.
-        Workflow.openQuickAssign(user, { projectId }, () => this.renderProgressBoard(user));
-        if (projectId) return;
         const dispatchBtn = document.getElementById('tab-dispatch-btn');
-        // Tasks are now given out from "Điều Phối Thợ"; fall back to the old dialog without it.
-        if (!dispatchBtn) { this.openAssignTaskModal(projectId, user, () => this.renderProgressBoard(user)); return; }
+        // Long/Sếp plan the day in "Điều Phối Thợ": pick the worker, then fill the row there.
+        // Without that tab, the same quick-assign form as elsewhere.
+        if (!dispatchBtn) { Workflow.openQuickAssign(user, { projectId }, () => this.renderProgressBoard(user)); return; }
         this.openDispatchWorkerPicker(projectId, worker => {
           DispatchView.pendingAssign = { projectId, workerId: worker.id };
           dispatchBtn.click();

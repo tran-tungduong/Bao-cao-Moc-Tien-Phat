@@ -7,9 +7,9 @@
 // Storage: one row per day in `crew_dispatch_days`, read on demand by date
 // (a few KB) instead of joining the full-table live sync. Until that table
 // exists the tab runs in "thử nghiệm" mode and keeps data in this browser only.
-import { DB } from './db.js?v=20261204-tasks1';
+import { DB } from './db.js?v=20261204-sync1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261204-tasks1';
+import { PushNotifications } from './notifications.js?v=20261204-sync1';
 
 const TABLE = 'crew_dispatch_days';
 const LOCAL_KEY = 'mtp_crew_dispatch_local_v1';
@@ -125,13 +125,19 @@ function placeInRow(day, workerId, fields) {
 // ---------------------------------------------------------------------------
 const TaskOps = {
   // Both writes wait for the server; on failure the local change is undone and the error thrown.
-  async createTask(projectId, room, item, name, workerId, user) {
+  // dueDate (YYYY-MM-DD): the day the task is planned for, so both tabs share one deadline.
+  async createTask(projectId, room, item, name, workerId, user, dueDate = '') {
     const nameCheck = DB.checkTaskName(name, room);
     if (nameCheck && nameCheck.level === 'block') throw new Error(nameCheck.message);
     const db = DB.load();
-    if (!db.projects.some(p => p.id === projectId)) throw new Error('Không tìm thấy công trình.');
+    const project = db.projects.find(p => p.id === projectId);
+    if (!project) throw new Error('Không tìm thấy công trình.');
+    // A room typed here ("Phòng khác…") becomes one of the project's rooms, as in "Giao việc nhanh".
+    if (projectId !== WORKSHOP_ID && !(project.scope || []).some(sc => norm(sc.room) === norm(room))) {
+      DB.addScopeItem(projectId, room, 'Cả phòng', user.id);
+    }
     const title = `[${room} - ${item || 'Cả phòng'}]: ${name}`;
-    const task = { id: 'sub_' + Math.random().toString(36).substr(2, 9), title, assignedTo: workerId, status: 'pending', type: 'normal' };
+    const task = { id: 'sub_' + Math.random().toString(36).substr(2, 9), title, assignedTo: workerId, status: 'pending', type: 'normal', ...(dueDate ? { dueDate } : {}) };
     const worker = db.users.find(u => u.id === workerId);
     const hist = { timestamp: new Date().toISOString(), action: `Điều phối: tạo nhiệm vụ "${title}" (Giao cho: ${worker ? worker.name : 'Thợ'})`, user: user.name };
     await DB.addSubtask(projectId, task, hist);
@@ -149,6 +155,30 @@ const TaskOps = {
     PushNotifications.emitEvent('task_assigned', { task_id: taskId, project_id: projectId, actor_id: user.id });
   }
 };
+
+// Open tasks of a project whose name matches (same room, same name, any case/spacing).
+export function findOpenTask(project, room, name) {
+  return (project?.subtasks || []).find(t => t.status !== 'completed'
+    && norm(taskRoom(t.title)) === norm(room) && norm(parseTaskTitle(t.title).name) === norm(name)) || null;
+}
+
+// Put an existing task on a worker's plan for `date` ("Lịch hôm nay"). Never copies the task;
+// does nothing if that worker already has it that day. Returns true when a row was added.
+export async function scheduleTask(date, workerId, projectId, taskId, joint, user) {
+  const project = DB.load().projects.find(p => p.id === projectId);
+  const task = project?.subtasks?.find(t => t.id === taskId);
+  if (!task) return false;
+  let added = false;
+  await DispatchStore.mutate(date, day => {
+    added = false;
+    const w = ensureWorker(day, workerId);
+    if (w.rows.some(r => r.taskId === taskId)) return;
+    placeInRow(day, workerId, { projectId, project: project.name, room: taskRoom(task.title), kind: 'task', taskId, task: taskLabel(task.title), joint: !!joint });
+    added = true;
+  }, user);
+  if (DispatchView.isMounted() && DispatchView.date === date) DispatchView.reload();
+  return added;
+}
 
 // ---------------------------------------------------------------------------
 // Storage
@@ -315,7 +345,7 @@ function readAppData(date) {
       });
     });
     if (latest && isItemDone(latest.it)) return;
-    const expected = latest ? String(latest.it.expectedCompletionDate || latest.log.expectedCompletionDate || '').slice(0, 10) : '';
+    const expected = task.dueDate || (latest ? String(latest.it.expectedCompletionDate || latest.log.expectedCompletionDate || '').slice(0, 10) : '');
     backlog.push({
       project,
       taskId: task.id,
@@ -949,9 +979,12 @@ export const DispatchView = {
         this.draw();
         return;
       }
+      const nameCheck = project.id === WORKSHOP_ID ? null : DB.checkTaskName(text, room);
+      if (nameCheck && nameCheck.level === 'block') { Toast.error(nameCheck.message); return; }
+      if (nameCheck && nameCheck.level === 'warn' && !await this.ask(`${nameCheck.message} Vẫn tạo việc "${text}"?`, 'Vẫn tạo')) return;
       try {
         if (project.virtual) await DB.ensureWorkshopProject();
-        const task = await TaskOps.createTask(project.id, room, 'Cả phòng', text, id, this.user);
+        const task = await TaskOps.createTask(project.id, room, 'Cả phòng', text, id, this.user, this.date);
         delete this.taskDrafts[key];
         this.lastRoom[project.id] = room;
         Toast.success(`Đã tạo "${text}" (${room}) và giao cho ${shortName(app.usersById.get(id)?.name)}.`);

@@ -12,7 +12,7 @@ const vnDate = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asi
   .format(new Date(Date.now() + offset * 86400000));
 let lastWorkday = -1;
 while (new Date(`${vnDate(lastWorkday)}T12:00:00Z`).getUTCDay() === 0) lastWorkday -= 1;
-const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ');
+const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const ', 'const ').replace(/^export (async )?function /gm, '$1function ');
 
 (async () => {
   const server = http.createServer((req, res) => {
@@ -32,8 +32,9 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     await page.addStyleTag({content: fs.readFileSync('css/style.css', 'utf8') + fs.readFileSync('css/workflow.css', 'utf8')});
     await page.addScriptTag({content: strip(fs.readFileSync('js/db.js', 'utf8')) + '\nwindow.DB=DB;'});
     await page.addScriptTag({content: strip(fs.readFileSync('js/components.js', 'utf8')) + '\nwindow.Toast=Toast; window.Modal=Modal;'});
-    await page.addScriptTag({content: "window.PushNotifications={emitEvent:async()=>true}; window.DispatchStore={load:async d=>({date:d,workers:{},report:{rows:[]}})};"});
-    await page.addScriptTag({content: strip(fs.readFileSync('js/workflow.js', 'utf8')) + '\nwindow.Workflow=Workflow;'});
+    await page.addScriptTag({content: "window.PushNotifications={emitEvent:async()=>true};"});
+    await page.addScriptTag({content: '{' + strip(fs.readFileSync('js/dispatch.js', 'utf8')).replace(/^(async )?function /gm, '$1function ') + '\nwindow.DispatchStore=DispatchStore; window.DispatchView=DispatchView; window.scheduleTask=scheduleTask; window.findOpenTask=findOpenTask; window.TaskOps=TaskOps;}'});
+    await page.addScriptTag({content: '{' + strip(fs.readFileSync('js/workflow.js', 'utf8')) + '\nwindow.Workflow=Workflow;}'});
     await page.evaluate(({yesterday}) => {
       const users = [
         {id:'usr_luan',role:'manager',name:'Tôn Thất Uyên Luận (Sếp)'},{id:'usr_long',role:'kts',name:'Trần Hữu Nhật Long (KTS)'},
@@ -152,9 +153,67 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     await closeModal();
     console.log('PASS task names: nonsense refused, bare công đoạn warned once, "Cả công trình" jobs accepted');
 
+    // 2c. Continuing and duplicates: an open task is reused, never copied; it lands on today's plan.
+    const day = () => page.evaluate(() => DispatchStore.load(DB.vnToday()));
+    const countT1 = () => page.evaluate(() => DB.load().projects[0].subtasks.filter(t => /Lắp tủ bếp dưới/.test(t.title)).length);
+    // (a) Út types the same name as Cường's open task -> asked; "Làm cùng hôm nay" adds no task.
+    await page.evaluate(() => Workflow.openQuickAssign(users.usr_long, { projectId: 'p1' }, () => {}));
+    await page.click('#wf-a-rooms [data-room="Bếp"]');
+    assert.equal(await page.locator('#wf-a-open [data-open="t1"]').isVisible(), true, 'open tasks of the room are listed');
+    await page.fill('#wf-a-text', 'lắp tủ bếp  dưới');
+    await page.click('[data-worker="usr_ut"]');
+    await page.click('[data-submit="close"]');
+    assert.equal(await page.locator('#wf-a-exists').isVisible(), true, 'same name -> asks instead of copying');
+    assert.match(await page.locator('#wf-a-exists').innerText(), /đang do Trần Nhật Cường phụ trách/);
+    await page.click('#wf-a-exists [data-choice="joint"]');
+    await page.waitForFunction(() => !document.getElementById('app-modal') || document.querySelector('#wf-a-added li'));
+    assert.equal(await countT1(), 1, 'no duplicate task');
+    let plan = await day();
+    assert.deepEqual(plan.workers.usr_ut.rows.filter(r => r.taskId === 't1').map(r => [r.taskId, r.joint]), [['t1', true]], 'joint row on Út\'s plan for today');
+    await closeModal();
+    // (b) Tomorrow-style continue: tap the open task, same owner -> no new task, due date and plan updated.
+    await page.waitForFunction(() => !document.getElementById('app-modal'));
+    await page.evaluate(() => Workflow.openQuickAssign(users.usr_long, { projectId: 'p1' }, () => {}));
+    await page.click('#wf-a-rooms [data-room="Bếp"]');
+    await page.click('#wf-a-open [data-open="t1"]');
+    assert.equal(await page.inputValue('#wf-a-text'), 'Lắp tủ bếp dưới');
+    assert.equal(await page.locator('[data-worker="usr_cuong"].is-on').count(), 1, 'the owner is preselected');
+    await page.click('[data-due="tomorrow"]');
+    assert.equal(await page.isChecked('#wf-a-today'), false, 'not due today -> not on today\'s plan by default');
+    await page.check('#wf-a-today');
+    await page.click('[data-submit="more"]');
+    await page.waitForFunction(() => document.querySelectorAll('.wf-added li').length === 1);
+    assert.equal(await countT1(), 1, 'continuing never copies the task');
+    assert.equal((await db()).projects[0].subtasks.find(t => t.id === 't1').dueDate, vnDate(1));
+    plan = await day();
+    assert.equal(plan.workers.usr_cuong.rows.filter(r => r.taskId === 't1').length, 1, 'on Cường\'s plan once');
+    // giving the same task again the same day does not add a second row
+    await page.click('#wf-a-open [data-open="t1"]');
+    await page.click('[data-submit="more"]');
+    await page.waitForFunction(() => document.querySelectorAll('.wf-added li').length === 2);
+    plan = await day();
+    assert.equal(plan.workers.usr_cuong.rows.filter(r => r.taskId === 't1').length, 1, 'still one row');
+    // (c) "Chuyển hẳn" changes the owner, still no copy.
+    await page.fill('#wf-a-text', 'Lắp kệ tivi');
+    await page.click('#wf-a-rooms [data-room="Phòng khách"]');
+    await page.fill('#wf-a-text', 'Lắp kệ tivi');
+    await page.click('[data-worker="usr_ut"]');
+    await page.click('[data-submit="more"]');
+    await page.click('#wf-a-exists [data-choice="move"]');
+    await page.waitForFunction(() => DB.load().projects[0].subtasks.find(t => t.id === 't2').assignedTo === 'usr_ut');
+    assert.equal((await db()).projects[0].subtasks.filter(t => /Lắp kệ tivi/.test(t.title)).length, 1);
+    await closeModal();
+    await page.evaluate(() => {
+      // back to the starting owners for the next steps
+      const d = DB.load(); const t2 = d.projects[0].subtasks.find(t => t.id === 't2'); t2.assignedTo = 'usr_cuong'; t2.dueDate = undefined;
+      d.projects[0].subtasks.find(t => t.id === 't1').dueDate = undefined; DB.save(d);
+    });
+    console.log('PASS open tasks are reused (giao tiếp / làm cùng / chuyển hẳn), never copied, and land once on today\'s plan');
+
     // 3. Daily report: one form for all tasks; "Vướng" needs a reason; photo required.
     await page.evaluate(() => { window.reported = 0; Workflow.openDailyReport(users.usr_cuong, {}, () => { window.reported++; }); });
-    assert.equal(await page.locator('.wf-task').count(), 2, 'lists every open task of the worker');
+    assert.equal(await page.locator('#wf-report > section .wf-task').count(), 2, 'lists every open task of the worker');
+    assert.equal(await page.locator('.wf-others .wf-task[data-task="t3"]').count(), 1, "another worker's task is offered under \"Làm cùng\"");
     await page.click('.wf-task[data-task="t1"] [data-state="done"]');
     assert.equal(await page.locator('.wf-task[data-task="t1"] .wf-stages').isVisible(), false, 'no steps to pick for a finished task');
     await page.click('.wf-task[data-task="t2"] [data-state="blocked"]');
@@ -196,13 +255,42 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
 
     // 5. Manager card: who has reported, who has not.
     await page.evaluate(() => { Workflow._watchDay = 0; Workflow.mountReportWatch(document.getElementById('manager-tab-content'), users.usr_luan, () => {}); });
+    await page.waitForFunction(() => !/đang kiểm tra/.test(document.querySelector('.wf-watch [data-dispatch]').textContent));
     const card = await page.locator('.wf-watch').innerText();
     assert.match(card, /Hôm nay ai đã báo cáo\?/);
     assert.match(card, /1\/2 thợ đã gửi báo cáo hôm nay/);
     assert.match(card, /CHƯA GỬI BÁO CÁO[\s\S]*Út Út/i);
     assert.match(card, /ĐÃ GỬI BÁO CÁO[\s\S]*Trần Nhật Cường/i);
-    assert.match(card, /Bảng điều phối thợ của Long: chưa nhập/);
+    assert.match(card, /Lịch làm việc hôm nay: \d+ việc cho 2 thợ/, "counts jobs put on today's plan by Giao việc nhanh");
     console.log('PASS "Hôm nay ai đã báo cáo?" lists who still owes a report');
+
+    // 4b. A helper reports on someone else's task from "Làm cùng": shared report with the owner.
+    await page.waitForFunction(() => !document.getElementById('app-modal'));
+    await page.evaluate(() => { window.reported2 = 0; DB.setDispatchGrants(DB.vnToday(), {}); Workflow.openDailyReport(users.usr_ut, {}, () => { window.reported2++; }); });
+    await page.click('.wf-others summary');
+    await page.click('.wf-others .wf-task[data-task="t2"] [data-state="doing"]');
+    await page.click('.wf-others .wf-task[data-task="t2"] [data-stage="Ráp xưởng"]');
+    await addPhoto();
+    await page.click('#wf-report .wf-submit');
+    await page.waitForFunction(() => window.reported2 === 1);
+    const shared = (await db()).projects[0].dailyLogs.find(l => l.reporterId === 'usr_ut' && l.items.some(i => i.taskId === 't2'));
+    assert.equal(shared && shared.approverId, 'usr_cuong', 'recorded as working together with the owner');
+    assert.equal((await db()).projects[0].subtasks.find(t => t.id === 't2').assignedTo, 'usr_cuong', 'owner unchanged');
+    console.log('PASS "Làm cùng người khác" lets a helper report on another worker\'s task as a shared report');
+
+
+    // 6. Điều phối creates a task in a new room: the room joins the project, the planned day is the deadline.
+    const made = await page.evaluate(async () => {
+      const t = await TaskOps.createTask('p1', 'Phòng thờ', 'Cả phòng', 'Tủ thờ', 'usr_cuong', users.usr_long, '2026-12-05');
+      const p = DB.load().projects[0];
+      return { rooms: p.scope.map(sc => sc.room), due: p.subtasks.find(x => x.id === t.id).dueDate };
+    });
+    assert.ok(made.rooms.includes('Phòng thờ'), 'new room added to the project');
+    assert.equal(made.due, '2026-12-05');
+    await page.evaluate(() => Workflow.openQuickAssign(users.usr_long, { projectId: 'p1' }, () => {}));
+    assert.equal(await page.locator('#wf-a-rooms [data-room="Phòng thờ"]').count(), 1, 'quick assign sees rooms made in Điều phối');
+    await closeModal();
+    console.log('PASS Điều phối: new room joins the project, planned day becomes the task deadline');
 
     assert.deepEqual(errors, []);
     console.log('PASS no browser exceptions');

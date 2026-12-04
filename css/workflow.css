@@ -167,6 +167,20 @@
 .wf-stage { display: inline-flex; align-items: center; font-size: 0.66rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: rgba(59,130,246,.14); color: #60a5fa; white-space: nowrap; }
 [data-theme="light"] .wf-stage { color: #1d4ed8; }
 
+/* ---- việc đang dở, chống trùng, lịch hôm nay, làm cùng ---- */
+.wf-open { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(59,130,246,.07); border: 1px dashed rgba(59,130,246,.35); }
+.wf-open .wf-hint { margin: 0; }
+.wf-chip-open small { color: var(--text-muted); }
+.wf-exists .wf-exists-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-exists .wf-btn { padding: 7px 11px; font-size: 0.8rem; }
+.wf-check { display: flex; align-items: center; gap: 8px; font-size: 0.84rem; color: var(--text-primary); margin-top: 6px; cursor: pointer; flex-wrap: wrap; }
+.wf-check input { width: 18px; height: 18px; accent-color: var(--primary); }
+.wf-others { margin-top: 8px; border: 1px dashed var(--border-color); border-radius: 12px; padding: 8px 10px; }
+.wf-others summary { cursor: pointer; font-size: 0.85rem; font-weight: 700; color: var(--text-secondary); }
+.wf-others summary i { color: var(--primary); margin-right: 4px; }
+.wf-task.is-joint { background: transparent; }
+.wf-owner { color: var(--primary); }
+
 @media (max-width: 360px) {
   .wf-grid2, .wf-actions-row, .wf-watch-actions { grid-template-columns: 1fr; }
 }
