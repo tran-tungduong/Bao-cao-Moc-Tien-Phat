@@ -115,11 +115,51 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     await closeModal();
     console.log('PASS quick assign requires a worker and stores the due date');
 
+    // 2b. Task names: nonsense is refused, a bare công đoạn asks once, "Cả công trình" jobs are fine.
+    const rules = await page.evaluate(() => ['.', '21', 'ab', 'cắt cnc', 'Lắp ráp hoàn thiện tại công trình', 'Tủ bếp dưới']
+      .map(t => [t, (DB.checkTaskName(t, 'Bếp') || {}).level || 'ok', (DB.checkTaskName(t, DB.WHOLE_PROJECT_ROOM) || {}).level || 'ok']));
+    assert.deepEqual(rules, [
+      ['.', 'block', 'block'], ['21', 'block', 'block'], ['ab', 'block', 'block'],
+      ['cắt cnc', 'warn', 'ok'], ['Lắp ráp hoàn thiện tại công trình', 'warn', 'ok'], ['Tủ bếp dưới', 'ok', 'ok']]);
+    await page.evaluate(() => Workflow.openQuickAssign(users.usr_long, { projectId: 'p1' }, () => {}));
+    await page.click('#wf-a-rooms [data-room="Bếp"]');
+    await page.click('[data-worker="usr_ut"]');
+    const tasksBefore = (await writesOf('sbInsertSubtask')).length;
+    await page.fill('#wf-a-text', '21');
+    await page.click('[data-submit="close"]');
+    assert.match(await toast(), /chưa rõ nghĩa/);
+    await page.fill('#wf-a-text', 'lắp ráp');
+    await page.click('[data-submit="close"]');
+    assert.equal(await page.locator('#wf-a-warn').isVisible(), true, 'a bare công đoạn shows a warning first');
+    assert.equal((await writesOf('sbInsertSubtask')).length, tasksBefore, 'nothing saved yet');
+    await page.click('#wf-a-warn [data-force]');
+    await page.waitForFunction(n => writes.filter(w => w.method === 'sbInsertSubtask').length === n + 1, tasksBefore);
+    await page.evaluate(() => Workflow.openQuickAssign(users.usr_long, { projectId: 'p1' }, () => {}));
+    await page.click('#wf-a-rooms [data-room="Cả công trình"]');
+    assert.equal(await page.locator('#wf-a-jobs').isVisible(), true, 'workshop job suggestions for the whole project');
+    await page.click('#wf-a-jobs [data-job="Cắt CNC"]');
+    await page.click('[data-worker="usr_cuong"]');
+    await page.click('[data-submit="close"]');
+    await page.waitForFunction(n => writes.filter(w => w.method === 'sbInsertSubtask').length === n + 2, tasksBefore);
+    const wholeTask = (await writesOf('sbInsertSubtask')).pop().args[0];
+    assert.equal(wholeTask.title, '[Cả công trình - Cả phòng]: Cắt CNC', 'no warning for a whole-project workshop job');
+    assert.ok((await db()).projects.find(p => p.id === 'p1').scope.some(sc => sc.room === 'Cả công trình'), 'shown as its own group on the board');
+    await page.evaluate(() => {
+      // keep the next steps focused on the original three tasks
+      const d = DB.load(); const p = d.projects.find(x => x.id === 'p1');
+      p.subtasks = p.subtasks.filter(t => ['t1', 't2', 't3'].includes(t.id)); DB.save(d);
+    });
+    await closeModal();
+    console.log('PASS task names: nonsense refused, bare công đoạn warned once, "Cả công trình" jobs accepted');
+
     // 3. Daily report: one form for all tasks; "Vướng" needs a reason; photo required.
     await page.evaluate(() => { window.reported = 0; Workflow.openDailyReport(users.usr_cuong, {}, () => { window.reported++; }); });
     assert.equal(await page.locator('.wf-task').count(), 2, 'lists every open task of the worker');
     await page.click('.wf-task[data-task="t1"] [data-state="done"]');
+    assert.equal(await page.locator('.wf-task[data-task="t1"] .wf-stages').isVisible(), false, 'no steps to pick for a finished task');
     await page.click('.wf-task[data-task="t2"] [data-state="blocked"]');
+    assert.equal(await page.locator('.wf-task[data-task="t2"] .wf-stages').isVisible(), true, 'steps appear for a task still in progress');
+    await page.click('.wf-task[data-task="t2"] [data-stage="Lắp công trình"]');
     await page.click('#wf-report .wf-submit');
     assert.match(await toast(), /Vướng/);
     await page.fill('.wf-task[data-task="t2"] .wf-note', 'Thiếu bản lề');
@@ -131,10 +171,13 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     const after = (await db()).projects.find(p => p.id === 'p1');
     assert.equal(after.subtasks.find(t => t.id === 't1').status, 'completed');
     assert.match(after.subtasks.find(t => t.id === 't2').items[0].pendingNotes, /VƯỚNG: Thiếu bản lề/);
+    assert.equal(after.subtasks.find(t => t.id === 't2').items[0].stage, 'Lắp công trình', 'the tapped công đoạn is kept on the task');
+    assert.equal(await page.evaluate(() => Workflow.stageBadge(DB.load().projects[0].subtasks.find(t => t.id === 't2')).includes('Bước: Lắp công trình')), true);
     const todayLog = after.dailyLogs.find(l => l.date === vnDate() && l.reporterId === 'usr_cuong');
     assert.ok(todayLog, 'one report for today');
     assert.equal(todayLog.status, 'delayed', 'a blocked task marks the report as delayed');
     assert.deepEqual(todayLog.items.map(i => i.taskId), ['t1', 't2']);
+    assert.equal(todayLog.items.find(i => i.taskId === 't2').stage, 'Lắp công trình');
     console.log('PASS daily report covers all tasks at once, needs a reason for "Vướng" and a photo');
 
     // 4. No blocking ask for a missed day: only a quiet, optional "Báo bổ sung" link.

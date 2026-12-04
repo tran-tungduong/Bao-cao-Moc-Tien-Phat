@@ -7,9 +7,9 @@
 // Storage: one row per day in `crew_dispatch_days`, read on demand by date
 // (a few KB) instead of joining the full-table live sync. Until that table
 // exists the tab runs in "thử nghiệm" mode and keeps data in this browser only.
-import { DB } from './db.js?v=20261202-live2';
+import { DB } from './db.js?v=20261204-tasks1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261202-live2';
+import { PushNotifications } from './notifications.js?v=20261204-tasks1';
 
 const TABLE = 'crew_dispatch_days';
 const LOCAL_KEY = 'mtp_crew_dispatch_local_v1';
@@ -126,6 +126,8 @@ function placeInRow(day, workerId, fields) {
 const TaskOps = {
   // Both writes wait for the server; on failure the local change is undone and the error thrown.
   async createTask(projectId, room, item, name, workerId, user) {
+    const nameCheck = DB.checkTaskName(name, room);
+    if (nameCheck && nameCheck.level === 'block') throw new Error(nameCheck.message);
     const db = DB.load();
     if (!db.projects.some(p => p.id === projectId)) throw new Error('Không tìm thấy công trình.');
     const title = `[${room} - ${item || 'Cả phòng'}]: ${name}`;

@@ -25,7 +25,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || runtime + 'playwrigh
     await page.addStyleTag({content: '.fade-in{animation:none!important;opacity:1!important}#toast-container{display:none!important}'});
     await page.addScriptTag({content: fs.readFileSync('js/db.js', 'utf8').replace(/^import .*$/gm, '').replace('export const DB =', 'const DB =') + '\nwindow.DB=DB;'});
     await page.addScriptTag({content: fs.readFileSync('js/components.js', 'utf8').replaceAll('export const ', 'const ') + '\nwindow.Toast=Toast; window.Modal=Modal;'});
-    await page.addScriptTag({content: 'window.Workflow={projectInfoHtml:()=>"",decorateWorkerView(){},mountReportWatch(){},demoLoginHtml:()=>"",bindDemoLogin(){},openQuickAssign(){},openCreateProject(){}};'});
+    await page.addScriptTag({content: 'window.Workflow={stageBadge:()=>"",projectInfoHtml:()=>"",decorateWorkerView(){},mountReportWatch(){},demoLoginHtml:()=>"",bindDemoLogin(){},openQuickAssign(){},openCreateProject(){}};'});
     await page.addScriptTag({content: "window.PushNotifications={emitEvent:async()=>true,isEnabled:async()=>false,syncExistingSubscription:async()=>false};"});
     // Dispatch module stubs: no plan for today unless a test sets DB.dispatchGrants.
     await page.addScriptTag({content: "window.loadTodayDispatch=async()=>null; window.DispatchView={render(){},refresh(){}}; window.DispatchStore={load:async d=>({date:d,workers:{},report:{rows:[]}})};"});

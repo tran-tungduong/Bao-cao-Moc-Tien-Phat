@@ -7,13 +7,17 @@
 //
 // project.info (khách hàng, SĐT, địa chỉ, phụ trách, ngày bắt đầu) is stored in projects.info,
 // task.dueDate (hạn việc) in subtasks.due_date.
-import { DB } from './db.js?v=20261202-live2';
+import { DB } from './db.js?v=20261204-tasks1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261202-live2';
-import { DispatchStore } from './dispatch.js?v=20261202-live2';
+import { PushNotifications } from './notifications.js?v=20261204-tasks1';
+import { DispatchStore } from './dispatch.js?v=20261204-tasks1';
 
 const ROOM_PRESETS = ['Phòng khách', 'Bếp', 'Phòng ăn', 'PN master', 'PN 1', 'PN 2', 'WC', 'Ban công', 'Cầu thang', 'Văn phòng'];
 const WORKER_ROLES = ['lead_worker', 'assistant_worker'];
+// Công đoạn of one món, tapped in the daily report (not separate tasks).
+const STAGES = ['Cắt CNC', 'Dán cạnh', 'Ráp xưởng', 'Lắp công trình', 'Hoàn thiện'];
+// Common workshop jobs for "Cả công trình".
+const WHOLE_JOBS = ['Cắt CNC', 'Dán cạnh', 'Ráp xưởng', 'Đóng gói, chở hàng'];
 const OFFICE_ROLES = ['manager', 'kts', 'sales'];
 const STATES = {
   done: { label: 'Xong', icon: 'fa-check', progress: 100 },
@@ -48,6 +52,8 @@ const parseTitle = title => {
   return { room: m[1].split(' - ')[0].trim(), name: m[2].trim() };
 };
 const newId = prefix => `${prefix}_${Math.random().toString(36).slice(2, 11)}`;
+
+const taskStage = task => (task && task.status !== 'completed' && Array.isArray(task.items) && task.items[0] && task.items[0].stage) || '';
 
 function dueBadge(dueDate, done = false) {
   if (!dueDate || done) return '';
@@ -120,6 +126,12 @@ async function compressImage(file, max = 1000, quality = 0.7) {
 }
 
 export const Workflow = {
+  // Small "Bước: …" badge for a task that is in progress at a known công đoạn.
+  stageBadge(task) {
+    const stage = taskStage(task);
+    return stage ? ` <span class="wf-stage">Bước: ${esc(stage)}</span>` : '';
+  },
+
   // ------------------------------------------------------------------ project info
   projectInfoHtml(project) {
     const info = project && project.info;
@@ -272,14 +284,16 @@ export const Workflow = {
           <option value="">-- Chọn công trình --</option>
           ${projects.map(p => `<option value="${esc(p.id)}" ${p.id === state.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
         </select>
-        <label class="wf-label">2. Phòng / hạng mục</label>
+        <label class="wf-label">2. Phòng / hạng mục <span class="wf-hint">việc ở xưởng làm cho cả công trình → chọn "Cả công trình"</span></label>
         <div class="wf-chips" id="wf-a-rooms"></div>
         <div class="wf-inline" id="wf-a-newroom" hidden>
           <input id="wf-a-room-input" class="form-input" placeholder="Tên phòng mới (Enter để chọn)">
           <button type="button" class="wf-btn" id="wf-a-room-ok"><i class="fas fa-check"></i></button>
         </div>
-        <label class="wf-label" for="wf-a-text">3. Việc cần làm</label>
-        <input id="wf-a-text" class="form-input" placeholder="VD: Lắp cánh tủ bếp, đi silicone">
+        <label class="wf-label" for="wf-a-text">3. Việc cần làm <span class="wf-hint">ghi tên món, công đoạn thợ sẽ chạm khi báo cáo</span></label>
+        <input id="wf-a-text" class="form-input" placeholder="VD: Tủ bếp dưới, Tủ áo PN1, Kệ tivi">
+        <div class="wf-chips" id="wf-a-jobs" hidden>${WHOLE_JOBS.map(j => `<button type="button" class="wf-chip wf-chip-sm" data-job="${esc(j)}">${esc(j)}</button>`).join('')}</div>
+        <div class="wf-warn" id="wf-a-warn" hidden><p></p><button type="button" class="wf-btn" data-force>Vẫn giao việc này</button></div>
         <label class="wf-label">4. Giao cho</label>
         <div class="wf-chips wf-people" id="wf-a-workers">
           ${workers.map(w => `<button type="button" class="wf-chip" data-worker="${esc(w.id)}">${esc(shortName(w.name))}<small data-count="${esc(w.id)}"></small></button>`).join('')}
@@ -309,12 +323,17 @@ export const Workflow = {
     };
     const drawRooms = () => {
       if (!state.projectId) { roomsBox.innerHTML = '<span class="wf-hint">Chọn công trình trước</span>'; newRoomBox.hidden = true; return; }
-      const rooms = projectRooms();
-      if (state.room && !rooms.includes(state.room)) rooms.push(state.room);
-      roomsBox.innerHTML = rooms.map(r => `<button type="button" class="wf-chip ${r === state.room ? 'is-on' : ''}" data-room="${esc(r)}">${esc(r)}</button>`).join('')
+      const whole = DB.WHOLE_PROJECT_ROOM;
+      const rooms = projectRooms().filter(r => r !== whole);
+      if (state.room && state.room !== whole && !rooms.includes(state.room)) rooms.push(state.room);
+      roomsBox.innerHTML = `<button type="button" class="wf-chip wf-chip-whole ${state.room === whole ? 'is-on' : ''}" data-room="${esc(whole)}"><i class="fas fa-layer-group"></i> ${esc(whole)}</button>`
+        + rooms.map(r => `<button type="button" class="wf-chip ${r === state.room ? 'is-on' : ''}" data-room="${esc(r)}">${esc(r)}</button>`).join('')
         + '<button type="button" class="wf-chip wf-chip-add" data-room-new><i class="fas fa-plus"></i> Phòng mới</button>';
-      if (!rooms.length) newRoomBox.hidden = false;
+      form.querySelector('#wf-a-jobs').hidden = state.room !== whole;
+      hideWarn();
     };
+    const warnBox = form.querySelector('#wf-a-warn');
+    const hideWarn = () => { warnBox.hidden = true; state.warnedFor = ''; };
     const drawCounts = () => form.querySelectorAll('[data-count]').forEach(el => {
       const n = openCount(el.dataset.count);
       el.textContent = n ? ` · ${n} việc` : ' · rảnh';
@@ -345,6 +364,14 @@ export const Workflow = {
       textInput.focus();
     };
     roomInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); pickNewRoom(); } });
+    form.querySelector('#wf-a-jobs').addEventListener('click', e => {
+      const b = e.target.closest('[data-job]');
+      if (!b) return;
+      textInput.value = b.dataset.job;
+      textInput.focus();
+    });
+    textInput.addEventListener('input', hideWarn);
+    warnBox.querySelector('[data-force]').addEventListener('click', () => submit(state.lastKeepOpen, true));
     form.querySelector('#wf-a-room-ok').addEventListener('click', pickNewRoom);
     form.querySelector('#wf-a-workers').addEventListener('click', e => {
       const b = e.target.closest('[data-worker]');
@@ -363,12 +390,22 @@ export const Workflow = {
     });
     textInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(true); } });
 
-    const submit = async keepOpen => {
+    const submit = async (keepOpen, force = false) => {
       const text = textInput.value.trim();
+      state.lastKeepOpen = keepOpen;
       const due = state.dueMode === 'today' ? vnDate() : state.dueMode === 'tomorrow' ? vnDate(1) : dueDateInput.value;
       if (!state.projectId) { Toast.error('Chọn công trình.'); return; }
       if (!state.room) { Toast.error('Chọn phòng / hạng mục (hoặc thêm phòng mới).'); return; }
       if (!text) { Toast.error('Nhập việc cần làm.'); textInput.focus(); return; }
+      const nameCheck = DB.checkTaskName(text, state.room);
+      if (nameCheck && nameCheck.level === 'block') { Toast.error(esc(nameCheck.message)); textInput.focus(); return; }
+      if (nameCheck && nameCheck.level === 'warn' && !(force && state.warnedFor === text)) {
+        warnBox.querySelector('p').textContent = nameCheck.message;
+        warnBox.hidden = false;
+        state.warnedFor = text;
+        textInput.focus();
+        return;
+      }
       if (!state.workerId) { Toast.error('Chọn thợ nhận việc.'); return; }
       if (!due) { Toast.error('Chọn hạn xong.'); return; }
       const buttons = form.querySelectorAll('[data-submit]');
@@ -394,6 +431,7 @@ export const Workflow = {
       if (onDone) onDone();
       if (!keepOpen) { modal.close(); return; }
       textInput.value = '';
+      hideWarn();
       textInput.focus();
       drawCounts();
       drawAdded();
@@ -419,6 +457,7 @@ export const Workflow = {
       byProject.get(r.project.id).tasks.push(r.task);
     });
     const choice = new Map(); // taskId -> 'done' | 'doing' | 'blocked'
+    const stageOf = new Map(); // taskId -> công đoạn chạm hôm nay
     const photos = [];
 
     const modal = Modal.create(isLate ? `Báo cáo bù · ${esc(dayLabel(date))}` : 'Báo cáo cuối ngày', `
@@ -430,9 +469,12 @@ export const Workflow = {
             <h4>${esc(project.name)}</h4>
             ${tasks.map(task => {
               const t = parseTitle(task.title);
+              const current = taskStage(task);
+              const whole = t.room === DB.WHOLE_PROJECT_ROOM;
               return `<div class="wf-task" data-task="${esc(task.id)}" data-project="${esc(project.id)}">
-                <div class="wf-task-head"><b>${esc(t.name)}</b><span>${esc(t.room || 'Việc chung')} ${dueBadge(task.dueDate)}</span></div>
+                <div class="wf-task-head"><b>${esc(t.name)}</b><span>${esc(t.room || 'Việc chung')} ${dueBadge(task.dueDate)}${current ? ` <span class="wf-stage">Đang ở: ${esc(current)}</span>` : ''}</span></div>
                 <div class="wf-seg">${Object.entries(STATES).map(([k, s]) => `<button type="button" class="wf-seg-btn is-${k}" data-state="${k}"><i class="fas ${s.icon}"></i> ${s.label}</button>`).join('')}</div>
+                ${whole ? '' : `<div class="wf-stages" hidden><span class="wf-hint">Đang ở bước:</span>${STAGES.map(st => `<button type="button" class="wf-chip wf-chip-sm ${st === current ? 'is-on' : ''}" data-stage="${esc(st)}">${esc(st)}</button>`).join('')}</div>`}
                 <textarea class="form-textarea wf-note" rows="2" hidden></textarea>
               </div>`;
             }).join('')}
@@ -448,6 +490,17 @@ export const Workflow = {
 
     form.querySelectorAll('.wf-task').forEach(card => {
       const note = card.querySelector('.wf-note');
+      const stagesBox = card.querySelector('.wf-stages');
+      if (stagesBox) {
+        const preset = stagesBox.querySelector('.is-on');
+        if (preset) stageOf.set(card.dataset.task, preset.dataset.stage);
+        stagesBox.addEventListener('click', e => {
+          const b = e.target.closest('[data-stage]');
+          if (!b) return;
+          stageOf.set(card.dataset.task, b.dataset.stage);
+          stagesBox.querySelectorAll('[data-stage]').forEach(x => x.classList.toggle('is-on', x === b));
+        });
+      }
       card.querySelector('.wf-seg').addEventListener('click', e => {
         const b = e.target.closest('[data-state]');
         if (!b) return;
@@ -457,6 +510,7 @@ export const Workflow = {
         card.querySelectorAll('[data-state]').forEach(x => x.classList.toggle('is-on', x.dataset.state === next));
         card.classList.toggle('is-picked', !!next);
         note.hidden = !next;
+        if (stagesBox) stagesBox.hidden = !(next === 'doing' || next === 'blocked');
         note.placeholder = next === 'blocked' ? 'Vướng gì? Cần ai hỗ trợ? (bắt buộc)' : next === 'doing' ? 'Đã làm được gì, còn lại gì? (không bắt buộc)' : 'Ghi chú (không bắt buộc)';
         if (next === 'blocked') note.focus();
       });
@@ -519,15 +573,16 @@ export const Workflow = {
             const note = notes.get(task.id);
             const t = parseTitle(task.title);
             const done = s === 'done';
-            const pending = done ? '' : (s === 'blocked' ? `VƯỚNG: ${note}` : (note || 'Làm tiếp'));
-            const taskItems = [{ progress: STATES[s].progress, pendingNotes: pending, expectedCompletionDate: '' }];
+            const stage = done ? '' : (stageOf.get(task.id) || '');
+            const pending = done ? '' : (s === 'blocked' ? `VƯỚNG: ${note}` : (note || (stage ? `Đang ở bước ${stage}` : 'Làm tiếp')));
+            const taskItems = [{ progress: STATES[s].progress, pendingNotes: pending, expectedCompletionDate: '', ...(stage ? { stage } : {}) }];
             if (task.assignedTo === user.id || done) {
               await DB.updateSubtask(project.id, task.id,
                 { status: done ? 'completed' : 'pending', completedAt: done ? new Date().toISOString() : null, items: taskItems },
                 { status: done ? 'completed' : 'pending', completed_at: done ? new Date().toISOString() : null, items: taskItems });
             }
-            items.push({ room: t.room || 'Việc chung', item: 'Cả phòng', todayWork: note || STATES[s].label, progress: STATES[s].progress,
-              isCompleted: done, pendingNotes: pending, expectedCompletionDate: '', taskId: task.id, state: s });
+            items.push({ room: t.room || 'Việc chung', item: 'Cả phòng', todayWork: note || (stage ? `${t.name} – ${stage}` : `${t.name} – ${STATES[s].label}`), progress: STATES[s].progress,
+              isCompleted: done, pendingNotes: pending, expectedCompletionDate: '', taskId: task.id, state: s, ...(stage ? { stage } : {}) });
           }
           const text = items.map(it => `${it.room}: ${it.todayWork}\n  + ${it.isCompleted ? 'Trạng thái: Đã hoàn thành xong ✅' : it.state === 'blocked' ? `⚠ ${it.pendingNotes}` : `Việc còn lại: ${it.pendingNotes}`}`).join('\n');
           const status = items.some(it => it.state === 'blocked') ? 'delayed' : 'on_track';

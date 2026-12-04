@@ -1877,6 +1877,27 @@ export const DB = {
     return false;
   },
 
+  // ---- Tên việc: one rule for every place that creates or renames a task.
+  // A task is a món (tủ bếp dưới, tủ áo PN1…) or, for workshop work, a job for the whole
+  // project ("Cả công trình": Cắt CNC, Dán cạnh…). The công đoạn is tapped in the report.
+  WHOLE_PROJECT_ROOM: 'Cả công trình',
+
+  // null = fine; { level: 'block' } = refuse; { level: 'warn' } = ask once, may still save.
+  checkTaskName(text, room = '') {
+    const value = String(text || '').trim();
+    const letters = (value.match(/\p{L}/gu) || []).length;
+    if (letters < 3) {
+      return { level: 'block', message: 'Tên việc chưa rõ nghĩa (cần ít nhất 3 chữ cái). VD: "Lắp ráp tủ bếp dưới".' };
+    }
+    if (room === this.WHOLE_PROJECT_ROOM) return null;
+    const plain = value.toLocaleLowerCase('vi-VN').replace(/[()+.,;:!-]/g, ' ').replace(/\s+/g, ' ').trim();
+    const generic = /^(cắt cnc|cắt ván|cnc|dán cạnh|lắp ráp|ráp|lắp|lắp đặt|ráp hàng|hoàn thiện|lắp ráp hoàn thiện|ráp hoàn thiện|lắp hoàn thiện|đi keo hoàn thiện|sửa|sửa chữa|vệ sinh|bàn giao|đi ráp|đi lắp)( (tại|ở) (xưởng|công trình|văn phòng))?$/;
+    if (generic.test(plain)) {
+      return { level: 'warn', message: 'Làm món gì? VD: "Lắp ráp tủ bếp dưới". Nếu là việc cho cả công trình thì chọn "Cả công trình".' };
+    }
+    return null;
+  },
+
   // ---- Dời hạn công trình: always with a reason, recorded in the project history.
   DEADLINE_HISTORY_PREFIX: 'Dời hạn công trình',
 

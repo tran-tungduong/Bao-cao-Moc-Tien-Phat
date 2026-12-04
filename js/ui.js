@@ -1,8 +1,8 @@
-import { DB } from './db.js?v=20261202-live2';
+import { DB } from './db.js?v=20261204-tasks1';
 import { Toast, Modal, MockImages } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261202-live2';
-import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261202-live2';
-import { Workflow } from './workflow.js?v=20261202-live2';
+import { PushNotifications } from './notifications.js?v=20261204-tasks1';
+import { DispatchView, DispatchStore, loadTodayDispatch } from './dispatch.js?v=20261204-tasks1';
+import { Workflow } from './workflow.js?v=20261204-tasks1';
 
 window.showPhotoLightbox = (url) => {
   const lightbox = document.createElement('div');
@@ -3647,7 +3647,7 @@ export const UI = {
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                           <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:0;">
                             ${stIcon}
-                            <span style="font-size:0.78rem; font-weight:700; color:var(--text-primary); text-decoration:${isStDone ? 'line-through' : 'none'};">${taskDesc}</span>
+                            <span style="font-size:0.78rem; font-weight:700; color:var(--text-primary); text-decoration:${isStDone ? 'line-through' : 'none'};">${taskDesc}</span>${Workflow.stageBadge(st)}
                           </div>
                           <span style="font-size:0.7rem; color:var(--primary); font-weight:600; white-space:nowrap; flex-shrink:0;">👤 ${assigneeName}</span>
                         </div>
@@ -3847,7 +3847,7 @@ export const UI = {
                         ${st.type === 'rework' ? '<span style="color:var(--status-rejected); font-weight:700; text-decoration:none;">[SỬA LỖI]</span> ' : ''}
                         ${st.type === 'small_scope' ? '<span style="color:var(--status-pending); font-weight:700; text-decoration:none;">[PHÁT SINH]</span> ' : ''}
                         ${taskDesc}
-                      </span>
+                      </span>${Workflow.stageBadge(st)}
                     </div>
                     <span style="font-size:0.66rem; color:${isStDone ? 'var(--text-muted)' : 'var(--primary)'}; font-weight:${isStDone ? 'normal' : '600'}; white-space:nowrap; flex-shrink:0;">
                       👤 ${assigneeName}
@@ -6322,6 +6322,8 @@ export const UI = {
       const prefix = document.getElementById('edit-subtask-room').value;
       const workerId = document.getElementById('edit-subtask-worker').value;
       if (!text) { Toast.error('Vui lòng nhập nội dung công việc.'); return; }
+      const nameCheck = DB.checkTaskName(text, prefix.split(' - ')[0]);
+      if (nameCheck && nameCheck.level === 'block') { Toast.error(this.escapeWorkerText(nameCheck.message)); return; }
       const title = prefix ? `[${prefix}]: ${text}` : text;
 
       const loadedDb = DB.load();
