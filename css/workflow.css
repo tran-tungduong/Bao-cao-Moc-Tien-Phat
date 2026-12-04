@@ -195,6 +195,8 @@
 .wf-day-empty { margin: 4px 0 0; font-size: 0.78rem; color: var(--status-pending); }
 .wf-day-foot { margin: 6px 0 0; }
 
+.wf-dates { margin: 2px 0 0; color: var(--primary); }
+
 @media (max-width: 360px) {
   .wf-grid2, .wf-actions-row, .wf-watch-actions { grid-template-columns: 1fr; }
 }

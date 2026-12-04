@@ -428,7 +428,8 @@ export const DB = {
                 type: st.type,
                 completedAt: st.completed_at,
                 items: st.items || [],
-                ...(st.due_date ? { dueDate: st.due_date } : {})
+                ...(st.due_date ? { dueDate: st.due_date } : {}),
+                ...(st.start_date ? { startDate: st.start_date } : {})
               })),
               dailyLogs: (dailyLogs || []).filter(dl => dl.project_id === p.id).map(dl => ({
                 id: dl.id,
@@ -579,7 +580,8 @@ export const DB = {
         type: st.type,
         completed_at: st.completedAt || null,
         items: st.items || [],
-        due_date: st.dueDate || null
+        due_date: st.dueDate || null,
+        start_date: st.startDate || null
       });
       if (error) {
         console.error('Supabase write error details:', error);

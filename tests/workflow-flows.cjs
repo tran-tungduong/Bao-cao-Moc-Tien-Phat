@@ -105,13 +105,13 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     await page.click('[data-submit="close"]');
     assert.match(await toast(), /Chọn thợ/);
     await page.click('[data-worker="usr_ut"]');
-    await page.click('[data-due="tomorrow"]');
+    await page.click('[data-due="next"]');
     await page.click('[data-submit="more"]');
     await page.waitForFunction(() => document.querySelectorAll('.wf-added li').length === 1);
     const task = (await writesOf('sbInsertSubtask')).pop().args[0];
     assert.equal(task.title, '[Phòng thờ - Cả phòng]: Đóng tủ thờ');
     assert.equal(task.assignedTo, 'usr_ut');
-    assert.equal(task.dueDate, vnDate(1));
+    assert.equal(task.dueDate, vnDate(1), 'hạn: hôm sau'); assert.equal(task.startDate, vnDate(), 'bắt đầu: hôm nay');
     assert.equal(await page.inputValue('#wf-a-text'), '', 'ready for the next task');
     await closeModal();
     console.log('PASS quick assign requires a worker and stores the due date');
@@ -179,7 +179,7 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     assert.equal(await page.inputValue('#wf-a-text'), 'Lắp tủ bếp dưới');
     assert.equal(await page.locator('[data-worker="usr_cuong"].is-on').count(), 1, 'the owner is preselected');
     assert.equal(await page.locator('#wf-a-today').count(), 0, 'no "lịch hôm nay" checkbox: giving work always plans it');
-    await page.click('[data-due="tomorrow"]');
+    await page.click('[data-start="tomorrow"]');
     await page.click('[data-submit="more"]');
     await page.waitForFunction(() => document.querySelectorAll('.wf-added li').length === 1);
     assert.equal(await countT1(), 1, 'continuing never copies the task');
@@ -189,12 +189,12 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
     assert.equal(plan.workers.usr_cuong.rows.filter(r => r.taskId === 't1').length, 1, '"Ngày mai" -> on Cường\'s plan for tomorrow');
     // giving the same task again for the same day does not add a second row
     await page.click('#wf-a-open [data-open="t1"]');
-    await page.click('[data-due="tomorrow"]');
+    await page.click('[data-start="tomorrow"]');
     await page.click('[data-submit="more"]');
     await page.waitForFunction(() => document.querySelectorAll('.wf-added li').length === 2);
     plan = await tomorrowPlan();
     assert.equal(plan.workers.usr_cuong.rows.filter(r => r.taskId === 't1').length, 1, 'still one row');
-    await page.click('[data-due="today"]');
+    await page.click('[data-start="today"]');
     // (c) "Chuyển hẳn" changes the owner, still no copy.
     await page.fill('#wf-a-text', 'Lắp kệ tivi');
     await page.click('#wf-a-rooms [data-room="Phòng khách"]');
@@ -300,6 +300,8 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
       const d = DB.load(); const p = d.projects[0];
       p.subtasks.push({ id: 'tc', title: '[Bếp - Cả phòng]: Tủ kho', assignedTo: 'usr_ut', status: 'pending', type: 'normal', items: [] });
       p.subtasks.push({ id: 'td', title: '[Bếp - Cả phòng]: Tủ rượu', assignedTo: 'usr_minhnhat', status: 'pending', type: 'normal', items: [], dueDate: today });
+      const tomorrowIso = (() => { const t = new Date(`${today}T12:00:00Z`); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); })();
+      p.subtasks.push({ id: 'te', title: '[Bếp - Cả phòng]: Cắt CNC + dán cạnh 8 tấm', assignedTo: 'usr_minhnhat', status: 'pending', type: 'normal', items: [], startDate: today, dueDate: tomorrowIso });
       DB.save(d);
       // yesterday's plan had "Tủ kho" for Út, unfinished
       const back = new Date(`${today}T12:00:00Z`); back.setUTCDate(back.getUTCDate() - 1);
@@ -312,14 +314,15 @@ const strip = src => src.replace(/^import .*$/gm, '').replaceAll('export const '
       let plan = await DispatchStore.load(today);
       const carried = (plan.workers.usr_ut.rows || []).find(r => r.taskId === 'tc');
       const dueToday = (plan.workers.usr_minhnhat?.rows || []).find(r => r.taskId === 'td');
+      const startsToday = (plan.workers.usr_minhnhat?.rows || []).some(r => r.taskId === 'te');
       // Long removes "Tủ rượu" from today's plan: a later auto-fill must not bring it back
       await DispatchStore.mutate(today, day => { day.workers.usr_minhnhat.rows = day.workers.usr_minhnhat.rows.filter(r => r.taskId !== 'td'); }, users.usr_long);
       await autoFillDay(today, users.usr_long);
       plan = await DispatchStore.load(today);
       const back2 = (plan.workers.usr_minhnhat?.rows || []).some(r => r.taskId === 'td');
-      return { carried: !!carried && carried.carried === true, dueToday: !!dueToday, back2 };
+      return { carried: !!carried && carried.carried === true, dueToday: !!dueToday, startsToday, back2 };
     });
-    assert.deepEqual(filled, { carried: true, dueToday: true, back2: false });
+    assert.deepEqual(filled, { carried: true, dueToday: true, startsToday: true, back2: false });
     console.log('PASS today\'s plan fills itself (carry-over + work day today); a removed row stays removed');
 
     assert.deepEqual(errors, []);

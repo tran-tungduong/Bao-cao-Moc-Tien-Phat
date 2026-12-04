@@ -7,9 +7,9 @@
 // Storage: one row per day in `crew_dispatch_days`, read on demand by date
 // (a few KB) instead of joining the full-table live sync. Until that table
 // exists the tab runs in "thử nghiệm" mode and keeps data in this browser only.
-import { DB } from './db.js?v=20261204-plan1';
+import { DB } from './db.js?v=20261204-dates1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261204-plan1';
+import { PushNotifications } from './notifications.js?v=20261204-dates1';
 
 const TABLE = 'crew_dispatch_days';
 const LOCAL_KEY = 'mtp_crew_dispatch_local_v1';
@@ -137,7 +137,7 @@ const TaskOps = {
       DB.addScopeItem(projectId, room, 'Cả phòng', user.id);
     }
     const title = `[${room} - ${item || 'Cả phòng'}]: ${name}`;
-    const task = { id: 'sub_' + Math.random().toString(36).substr(2, 9), title, assignedTo: workerId, status: 'pending', type: 'normal', ...(dueDate ? { dueDate } : {}) };
+    const task = { id: 'sub_' + Math.random().toString(36).substr(2, 9), title, assignedTo: workerId, status: 'pending', type: 'normal', ...(dueDate ? { startDate: dueDate, dueDate } : {}) };
     const worker = db.users.find(u => u.id === workerId);
     const hist = { timestamp: new Date().toISOString(), action: `Điều phối: tạo nhiệm vụ "${title}" (Giao cho: ${worker ? worker.name : 'Thợ'})`, user: user.name };
     await DB.addSubtask(projectId, task, hist);
@@ -182,7 +182,8 @@ export async function scheduleTask(date, workerId, projectId, taskId, joint, use
 }
 
 // Keep a day's plan filled automatically, so work given once never has to be given again:
-//  - every open task whose work day (due date) is that day goes on its owner's row
+//  - every open task whose start day is that day goes on its owner's row (older tasks without
+//    a start day use their due date)
 //    (today or any later day, e.g. "Ngày mai" in Giao việc nhanh);
 //  - on TODAY's plan only, tasks still open on the latest earlier plan are carried over
 //    ("tiếp từ hôm trước"), once per day.
@@ -204,7 +205,7 @@ export async function autoFillDay(date, user) {
   };
   const adds = [];
   (db.projects || []).filter(p => !p.isCompleted).forEach(project => (project.subtasks || []).forEach(task => {
-    if (task.status !== 'completed' && task.dueDate === date && CREW_IDS.includes(task.assignedTo) && !seen.has(task.id)) {
+    if (task.status !== 'completed' && (task.startDate || task.dueDate) === date && CREW_IDS.includes(task.assignedTo) && !seen.has(task.id)) {
       adds.push({ workerId: task.assignedTo, project, task, joint: false, carried: false });
     }
   }));
