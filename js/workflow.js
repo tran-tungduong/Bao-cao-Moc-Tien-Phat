@@ -7,10 +7,10 @@
 //
 // project.info (khách hàng, SĐT, địa chỉ, phụ trách, ngày bắt đầu) is stored in projects.info,
 // task.dueDate (hạn việc) in subtasks.due_date.
-import { DB } from './db.js?v=20261204-sync1';
+import { DB } from './db.js?v=20261204-plan1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261204-sync1';
-import { DispatchStore, scheduleTask, findOpenTask } from './dispatch.js?v=20261204-sync1';
+import { PushNotifications } from './notifications.js?v=20261204-plan1';
+import { DispatchStore, scheduleTask, findOpenTask, autoFillDay } from './dispatch.js?v=20261204-plan1';
 
 const ROOM_PRESETS = ['Phòng khách', 'Bếp', 'Phòng ăn', 'PN master', 'PN 1', 'PN 2', 'WC', 'Ban công', 'Cầu thang', 'Văn phòng'];
 const WORKER_ROLES = ['lead_worker', 'assistant_worker'];
@@ -273,7 +273,7 @@ export const Workflow = {
     const nameOf = id => shortName((DB.load().users.find(u => u.id === id) || {}).name);
     const state = {
       projectId: projects.some(p => p.id === opts.projectId) ? opts.projectId : '',
-      room: opts.room || '', workerId: '', dueMode: 'today', added: [], pickedTaskId: '', todayTouched: false
+      room: opts.room || '', workerId: '', dueMode: 'today', added: [], pickedTaskId: ''
     };
     const openCount = id => (DB.load().projects || []).filter(p => !p.isCompleted)
       .reduce((n, p) => n + (p.subtasks || []).filter(t => t.assignedTo === id && t.status !== 'completed').length, 0);
@@ -303,19 +303,18 @@ export const Workflow = {
         <div class="wf-warn wf-exists" id="wf-a-exists" hidden>
           <p></p>
           <div class="wf-exists-actions">
-            <button type="button" class="wf-btn" data-choice="joint"><i class="fas fa-user-group"></i> Làm cùng hôm nay</button>
+            <button type="button" class="wf-btn" data-choice="joint"><i class="fas fa-user-group"></i> Làm cùng</button>
             <button type="button" class="wf-btn" data-choice="move"><i class="fas fa-right-left"></i> <span>Chuyển hẳn</span></button>
             <button type="button" class="wf-btn wf-btn-ghost" data-choice="new">Vẫn tạo việc mới</button>
           </div>
         </div>
-        <label class="wf-label">5. Hạn xong</label>
+        <label class="wf-label">5. Ngày làm <span class="wf-hint">việc sẽ nằm trong lịch của thợ ngày này (tab Điều phối thợ)</span></label>
         <div class="wf-chips" id="wf-a-due">
           <button type="button" class="wf-chip is-on" data-due="today">Hôm nay</button>
           <button type="button" class="wf-chip" data-due="tomorrow">Ngày mai</button>
           <button type="button" class="wf-chip" data-due="pick">Chọn ngày</button>
           <input type="date" id="wf-a-due-date" class="form-input wf-date" value="${vnDate(2)}" hidden>
         </div>
-        <label class="wf-check"><input type="checkbox" id="wf-a-today" checked> Đưa vào lịch hôm nay của thợ <span class="wf-hint">(tab Điều phối thợ)</span></label>
         <div class="wf-actions-row">
           <button type="button" class="wf-btn wf-btn-ghost" data-submit="more"><i class="fas fa-plus"></i> Giao & thêm việc</button>
           <button type="submit" class="btn-primary wf-submit" data-submit="close">Giao việc</button>
@@ -330,7 +329,6 @@ export const Workflow = {
     const openBox = form.querySelector('#wf-a-open');
     const warnBox = form.querySelector('#wf-a-warn');
     const existsBox = form.querySelector('#wf-a-exists');
-    const todayBox = form.querySelector('#wf-a-today');
     const hideWarn = () => { warnBox.hidden = true; state.warnedFor = ''; };
     const hideExists = () => { existsBox.hidden = true; };
 
@@ -448,11 +446,8 @@ export const Workflow = {
       state.dueMode = b.dataset.due;
       form.querySelectorAll('[data-due]').forEach(x => x.classList.toggle('is-on', x === b));
       dueDateInput.hidden = state.dueMode !== 'pick';
-      // On today's plan by default only when the task is due today (until the box is changed by hand).
-      if (!state.todayTouched) todayBox.checked = state.dueMode === 'today';
       if (state.dueMode === 'pick') dueDateInput.focus();
     });
-    todayBox.addEventListener('change', () => { state.todayTouched = true; });
     textInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(true); } });
 
     const submit = async (keepOpen, opts2 = {}) => {
@@ -479,7 +474,8 @@ export const Workflow = {
         }
       }
       if (!state.workerId) { Toast.error('Chọn thợ nhận việc.'); return; }
-      if (!due) { Toast.error('Chọn hạn xong.'); return; }
+      if (!due) { Toast.error('Chọn ngày làm.'); return; }
+      if (due < vnDate()) { Toast.error('Ngày làm không thể là ngày đã qua.'); return; }
 
       let choice = opts2.choice || '';
       if (existing && choice !== 'new') {
@@ -506,17 +502,17 @@ export const Workflow = {
             await DB.updateSubtask(state.projectId, existing.id, { dueDate: due }, { due_date: due },
               { timestamp: now, action: `Giao tiếp: "${existing.title}" cho ${workerName}, hạn ${due}`, user: user.name });
           }
-          note = `giao tiếp, hạn ${dayLabel(due)}`;
+          note = 'giao tiếp';
         } else if (existing && choice === 'move') {
           await DB.updateSubtask(state.projectId, existing.id, { assignedTo: state.workerId, dueDate: due }, { assigned_to: state.workerId, due_date: due },
             { timestamp: now, action: `Chuyển nhiệm vụ "${existing.title}" từ ${nameOf(existing.assignedTo)} sang ${workerName}, hạn ${due}`, user: user.name });
           PushNotifications.emitEvent('task_assigned', { task_id: existing.id, project_id: state.projectId, actor_id: user.id });
           task = existing;
-          note = `chuyển hẳn, hạn ${dayLabel(due)}`;
+          note = 'chuyển hẳn';
         } else if (existing && choice === 'joint') {
           task = existing;
           joint = true;
-          note = `làm cùng ${nameOf(existing.assignedTo)} hôm nay`;
+          note = `làm cùng ${nameOf(existing.assignedTo)}`;
         } else {
           if (!(project.scope || []).some(s => sameRoom(s.room, state.room))) {
             DB.addScopeItem(state.projectId, state.room, 'Cả phòng', user.id);
@@ -525,7 +521,7 @@ export const Workflow = {
           task = { id: newId('sub'), title, assignedTo: state.workerId, status: 'pending', type: 'normal', items: [], dueDate: due };
           await DB.addSubtask(state.projectId, task, { timestamp: now, action: `Giao việc: "${title}" cho ${workerName}, hạn ${due}`, user: user.name });
           PushNotifications.emitEvent('task_assigned', { task_id: task.id, project_id: state.projectId, actor_id: user.id });
-          note = `việc mới, hạn ${dayLabel(due)}`;
+          note = 'việc mới';
         }
       } catch (err) {
         Toast.error(esc(err.message));
@@ -533,15 +529,13 @@ export const Workflow = {
         return;
       }
 
-      // Today's plan (tab Điều phối): always for "làm cùng", otherwise when the box is ticked.
+      // Giao việc = xếp lịch: the task always lands on the worker's plan for the chosen day.
       let scheduleNote = '';
-      if (joint || todayBox.checked) {
-        try {
-          const added = await scheduleTask(vnDate(), state.workerId, state.projectId, task.id, joint, user);
-          scheduleNote = added ? ' · đã vào lịch hôm nay' : ' · đã có trong lịch hôm nay';
-        } catch (err) {
-          Toast.error(esc(`Đã lưu việc nhưng chưa đưa được vào lịch hôm nay: ${err.message}`));
-        }
+      try {
+        const added = await scheduleTask(due, state.workerId, state.projectId, task.id, joint, user);
+        scheduleNote = added ? ` · đã vào lịch ${dayLabel(due)}` : ` · đã có trong lịch ${dayLabel(due)}`;
+      } catch (err) {
+        Toast.error(esc(`Đã lưu việc nhưng chưa đưa được vào lịch ${dayLabel(due)}: ${err.message}`));
       }
       const taskName = parseTitle(task.title).name;
       Toast.success(esc(`${existing && choice !== 'new' ? 'Không tạo việc mới' : 'Đã giao'}: "${taskName}" → ${workerName} (${note})${scheduleNote}.`));
@@ -827,7 +821,6 @@ export const Workflow = {
     }));
     overdue.sort((a, b) => b.late - a.late);
 
-    const person = (cls, icon, x) => `<li class="wf-person ${cls}"><i class="fas ${icon}"></i><b>${esc(x.name)}</b><span>${esc(x.note)}</span></li>`;
     const summary = !expected
       ? `Không ai cần báo cáo ${esc(dayLabel(date))}.`
       : missing.length
@@ -838,14 +831,12 @@ export const Workflow = {
     section.className = 'wf-watch fade-in';
     section.innerHTML = `
       <header class="wf-watch-head">
-        <h3><i class="fas fa-clipboard-check"></i> ${isToday ? 'Hôm nay' : 'Hôm qua'} ai đã báo cáo?</h3>
+        <h3><i class="fas fa-people-arrows"></i> ${isToday ? 'Hôm nay' : 'Hôm qua'} thợ làm gì?</h3>
         <div class="wf-tabs"><button type="button" data-day="0" class="${isToday ? 'is-on' : ''}">Hôm nay</button><button type="button" data-day="-1" class="${!isToday ? 'is-on' : ''}">Hôm qua</button></div>
       </header>
       <p class="wf-watch-summary">${summary}</p>
-      <div class="wf-watch-dispatch" data-dispatch><i class="fas fa-people-arrows"></i><span>Lịch làm việc ${isToday ? 'hôm nay' : 'hôm qua'}: <b>đang kiểm tra…</b></span></div>
-      ${missing.length ? `<p class="wf-group-title wf-red">Chưa gửi báo cáo</p><ul class="wf-people-list">${missing.map(x => person('is-miss', 'fa-hourglass-half', x)).join('')}</ul>` : ''}
-      ${done.length ? `<p class="wf-group-title wf-green">Đã gửi báo cáo</p><ul class="wf-people-list">${done.map(x => person(x.late ? 'is-late' : 'is-ok', x.late ? 'fa-clock-rotate-left' : 'fa-check', x)).join('')}</ul>` : ''}
-      ${off.length ? `<p class="wf-off-line">Không cần báo cáo: ${off.map(esc).join(', ')}</p>` : ''}
+      <ul class="wf-day-list" data-dispatch><li class="wf-hint">Đang tải lịch làm việc…</li></ul>
+      <p class="wf-hint wf-day-foot">Lịch lấy từ tab Điều phối thợ · sửa lịch ở tab đó.</p>
       ${overdue.length ? `<div class="wf-overdue"><p><i class="fas fa-triangle-exclamation"></i> ${overdue.length} việc đã quá hạn</p><ul>${overdue.slice(0, 5).map(o => {
         const t = parseTitle(o.t.title);
         const w = db.users.find(u => u.id === o.t.assignedTo);
@@ -869,15 +860,40 @@ export const Workflow = {
     section.querySelector('[data-act="assign"]')?.addEventListener('click', () => this.openQuickAssign(user, {}, rerender));
     section.querySelector('[data-act="project"]')?.addEventListener('click', () => this.openCreateProject(user, rerender));
 
-    // The day's plan (tab Điều phối, also filled by "Giao việc nhanh"): how many jobs, for how many workers.
-    const dispatchBox = section.querySelector('[data-dispatch]');
-    DispatchStore.load(date).then(day => {
-      const planned = Object.values(day.workers || {}).filter(w => w.attendance !== 'Nghỉ')
-        .map(w => (w.rows || []).filter(r => r && (r.taskId || r.task)).length);
-      const jobs = planned.reduce((n, x) => n + x, 0);
-      const people = planned.filter(x => x > 0).length;
-      dispatchBox.classList.add(jobs ? 'is-ok' : 'is-miss');
-      dispatchBox.querySelector('b').textContent = jobs ? `${jobs} việc cho ${people} thợ` : 'chưa có việc nào';
-    }).catch(() => { dispatchBox.querySelector('b').textContent = 'không tải được'; });
+    // Each worker's day from the plan (tab Điều phối): đi làm hay nghỉ, ở công trình nào, làm gì, báo cáo chưa.
+    const dayBox = section.querySelector('[data-dispatch]');
+    const taskById = new Map();
+    (db.projects || []).forEach(p => (p.subtasks || []).forEach(t => taskById.set(t.id, { task: t, project: p })));
+    const statusFor = w => {
+      const logs = reportsOn(db, w.id, date);
+      if (!logs.length) return '';
+      const first = logs[0].log;
+      const sentOn = vnDateOf(first.createdAt);
+      return sentOn && sentOn !== date ? `<span class="wf-pill is-late">Gửi bù ${esc(dayLabel(sentOn))}</span>` : `<span class="wf-pill is-ok"><i class="fas fa-check"></i> Báo cáo ${esc(timeOf(first.createdAt))}</span>`;
+    };
+    const fill = day => {
+      dayBox.innerHTML = workers.map(w => {
+        const plan = (day.workers || {})[w.id] || {};
+        const rows = (plan.rows || []).filter(r => r && (r.taskId || r.task));
+        const absent = plan.attendance === 'Nghỉ' || (!plan.attendance && (attendanceOn(db, w.id, date) || {}).status === 'absent');
+        const away = plan.attendance === 'Tạm vắng';
+        const reported = statusFor(w);
+        const att = absent ? '<span class="wf-pill is-off"><i class="fas fa-bed"></i> Nghỉ</span>'
+          : away ? '<span class="wf-pill is-late">Tạm vắng</span>' : '';
+        const jobs = absent ? '' : rows.length ? `<ul class="wf-day-jobs">${rows.map(r => {
+          const info = r.taskId ? taskById.get(r.taskId) : null;
+          const name = info ? parseTitle(info.task.title).name : (r.task || 'Việc ghi tay');
+          const where = info ? info.project.name : (r.project || 'Xưởng / việc chung');
+          const done = info && info.task.status === 'completed';
+          return `<li class="${done ? 'is-done' : ''}"><span class="wf-day-where">${esc(where)}</span> · <b>${esc(name)}</b>${r.joint ? ' <small class="wf-muted">(làm cùng)</small>' : ''}${info && !done ? this.stageBadge(info.task) : ''}${done ? ' <small class="wf-green">✓ xong</small>' : ''}</li>`;
+        }).join('')}</ul>` : '<p class="wf-day-empty">Chưa có việc trong lịch</p>';
+        const missing = !absent && rows.length && !reported ? `<span class="wf-pill is-miss">Chưa báo cáo</span>` : '';
+        return `<li class="wf-day-row ${absent ? 'is-off' : ''}"><div class="wf-day-head"><b>${esc(shortName(w.name))}</b>${att}${reported || missing}</div>${jobs}</li>`;
+      }).join('');
+    };
+    const loadDay = OFFICE_ROLES.includes(user.role) && isToday
+      ? autoFillDay(date, user).catch(() => null).then(d => d || DispatchStore.load(date))
+      : DispatchStore.load(date);
+    loadDay.then(fill).catch(() => { dayBox.innerHTML = '<li class="wf-hint">Không tải được lịch làm việc.</li>'; });
   }
 };

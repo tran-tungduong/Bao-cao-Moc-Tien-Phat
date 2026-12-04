@@ -7,9 +7,9 @@
 // Storage: one row per day in `crew_dispatch_days`, read on demand by date
 // (a few KB) instead of joining the full-table live sync. Until that table
 // exists the tab runs in "thử nghiệm" mode and keeps data in this browser only.
-import { DB } from './db.js?v=20261204-sync1';
+import { DB } from './db.js?v=20261204-plan1';
 import { Toast, Modal } from './components.js?v=20260915-egress-phase2';
-import { PushNotifications } from './notifications.js?v=20261204-sync1';
+import { PushNotifications } from './notifications.js?v=20261204-plan1';
 
 const TABLE = 'crew_dispatch_days';
 const LOCAL_KEY = 'mtp_crew_dispatch_local_v1';
@@ -171,6 +171,7 @@ export async function scheduleTask(date, workerId, projectId, taskId, joint, use
   let added = false;
   await DispatchStore.mutate(date, day => {
     added = false;
+    day.autoAdded = [...new Set([...(day.autoAdded || []), taskId])]; // placed once: auto-fill won't re-add it
     const w = ensureWorker(day, workerId);
     if (w.rows.some(r => r.taskId === taskId)) return;
     placeInRow(day, workerId, { projectId, project: project.name, room: taskRoom(task.title), kind: 'task', taskId, task: taskLabel(task.title), joint: !!joint });
@@ -178,6 +179,70 @@ export async function scheduleTask(date, workerId, projectId, taskId, joint, use
   }, user);
   if (DispatchView.isMounted() && DispatchView.date === date) DispatchView.reload();
   return added;
+}
+
+// Keep a day's plan filled automatically, so work given once never has to be given again:
+//  - every open task whose work day (due date) is that day goes on its owner's row
+//    (today or any later day, e.g. "Ngày mai" in Giao việc nhanh);
+//  - on TODAY's plan only, tasks still open on the latest earlier plan are carried over
+//    ("tiếp từ hôm trước"), once per day.
+// Tasks already placed once are remembered (day.autoAdded), so a row Long deletes stays deleted.
+export async function autoFillDay(date, user) {
+  const today = vnDate();
+  if (date < today) return null;
+  const day = await DispatchStore.load(date);
+  const seen = new Set(day.autoAdded || []);
+  const onPlan = (d, workerId, taskId) => ((d.workers[workerId] || {}).rows || []).some(r => r.taskId === taskId);
+  const db = DB.load();
+  const openTask = id => {
+    for (const project of db.projects || []) {
+      if (project.isCompleted) continue;
+      const task = (project.subtasks || []).find(t => t.id === id);
+      if (task) return task.status === 'completed' ? null : { project, task };
+    }
+    return null;
+  };
+  const adds = [];
+  (db.projects || []).filter(p => !p.isCompleted).forEach(project => (project.subtasks || []).forEach(task => {
+    if (task.status !== 'completed' && task.dueDate === date && CREW_IDS.includes(task.assignedTo) && !seen.has(task.id)) {
+      adds.push({ workerId: task.assignedTo, project, task, joint: false, carried: false });
+    }
+  }));
+  const carry = date === today && !day.autoFilled;
+  if (carry) {
+    let prev = null;
+    for (let back = 1; back <= 7 && !prev; back++) {
+      const d = await DispatchStore.load(shiftDate(date, -back));
+      if (Object.values(d.workers || {}).some(w => (w.rows || []).some(r => r.taskId))) prev = d;
+    }
+    if (prev) {
+      Object.entries(prev.workers || {}).forEach(([workerId, w]) => {
+        if (!CREW_IDS.includes(workerId)) return;
+        (w.rows || []).forEach(r => {
+          const info = r.taskId ? openTask(r.taskId) : null;
+          if (info && !adds.some(x => x.workerId === workerId && x.task.id === info.task.id)) adds.push({ workerId, ...info, joint: !!r.joint, carried: true });
+        });
+      });
+    }
+  }
+  // Nothing new: no write at all.
+  if (!carry && adds.every(x => onPlan(day, x.workerId, x.task.id))) {
+    if (!adds.length) return day;
+  }
+  return DispatchStore.mutate(date, d => {
+    const remember = new Set(d.autoAdded || []);
+    adds.forEach(x => {
+      remember.add(x.task.id);
+      if (!carry && x.carried) return;
+      if (onPlan(d, x.workerId, x.task.id)) return;
+      placeInRow(d, x.workerId, {
+        projectId: x.project.id, project: x.project.name, room: taskRoom(x.task.title), kind: 'task',
+        taskId: x.task.id, task: taskLabel(x.task.title), joint: x.joint, ...(x.carried ? { carried: true } : {})
+      });
+    });
+    d.autoAdded = [...remember];
+    if (date === today) d.autoFilled = true;
+  }, user);
 }
 
 // ---------------------------------------------------------------------------
@@ -456,6 +521,9 @@ export const DispatchView = {
   async reload() {
     if (this.editingDate !== this.date) { this.editingRows.clear(); this.editingDate = this.date; }
     try {
+      if (this.date >= vnDate() && this.canEdit()) {
+        try { await autoFillDay(this.date, this.user); } catch (err) { console.warn('Tự chuyển việc vào lịch hôm nay lỗi:', err); }
+      }
       this.day = await DispatchStore.load(this.date);
       this.lastLoadAt = Date.now();
       const nextDate = shiftDate(this.date, 1);
@@ -698,7 +766,7 @@ export const DispatchView = {
         return `
           <div class="dsp-cell dsp-ro" data-label="Công trình">${r.projectId === WORKSHOP ? '🏭 ' : ''}${esc(project?.name || r.project || '')}</div>
           <div class="dsp-cell dsp-ro" data-label="Phòng">${esc(room)}</div>
-          <div class="dsp-cell dsp-c-task dsp-ro" data-label="Nhiệm vụ"><b>${esc(name)}</b>${r.kind === 'free' ? ' <small class="dsp-muted">(ghi tay)</small>' : ''}${note}</div>`;
+          <div class="dsp-cell dsp-c-task dsp-ro" data-label="Nhiệm vụ"><b>${esc(name)}</b>${r.kind === 'free' ? ' <small class="dsp-muted">(ghi tay)</small>' : ''}${r.carried ? ' <small class="dsp-carried">↪ tiếp từ hôm trước</small>' : ''}${note}</div>`;
       };
       const rows = w.rows.map((r, i) => {
         const key = `${u.id}|${i}`;

@@ -181,6 +181,20 @@
 .wf-task.is-joint { background: transparent; }
 .wf-owner { color: var(--primary); }
 
+/* ---- "Hôm nay thợ làm gì?" ---- */
+.wf-day-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wf-day-row { padding: 9px 0; border-top: 1px solid var(--border-color); }
+.wf-day-row:first-child { border-top: none; }
+.wf-day-row.is-off { opacity: .7; }
+.wf-day-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wf-day-head b { font-size: 0.9rem; color: var(--text-primary); margin-right: auto; }
+.wf-day-jobs { list-style: none; margin: 5px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; color: var(--text-secondary); }
+.wf-day-jobs li::before { content: '•'; color: var(--primary); margin-right: 6px; }
+.wf-day-jobs li.is-done { opacity: .65; }
+.wf-day-where { color: var(--text-muted); }
+.wf-day-empty { margin: 4px 0 0; font-size: 0.78rem; color: var(--status-pending); }
+.wf-day-foot { margin: 6px 0 0; }
+
 @media (max-width: 360px) {
   .wf-grid2, .wf-actions-row, .wf-watch-actions { grid-template-columns: 1fr; }
 }
